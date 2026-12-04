@@ -28,6 +28,12 @@ It's a plain static site (HTML, CSS, JavaScript) that runs free on **GitHub Page
 - **Unread markers:** shown on servers, channels, DMs and friend requests.
 - Works on phones too.
 
+## Single-file version
+
+`olivecord.html` is the whole site in one file, with the code, styles and decoration images built in. Anyone can download it, double-click it and use OliveCord in their browser. It still needs internet, and it talks to the same chat network as the website, so everyone sees the same servers, friends and messages. Invite links made from it point to the hosted site.
+
+After changing the site, rebuild it with `python3 tools/build_single.py`.
+
 ## Adding a new avatar decoration
 
 1. Add a 256×256 transparent PNG to `decorations/`, for example `decorations/star.png`. The ring should take up the middle ~77% of the image.

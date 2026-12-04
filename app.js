@@ -35,6 +35,11 @@ const DECORATIONS = [
   { id: 'drum', name: 'Drum Buddy', hash: 'f830bd6246be82db4bf769a8593acd746f474737245181000868745b129b9524' },
 ];
 const decoById = id => DECORATIONS.find(d => d.id === id);
+// The single-file version embeds decoration images; the hosted site loads them from decorations/.
+const decoSrc = id => (window.OLIVECORD_DECOS && window.OLIVECORD_DECOS[id]) || `decorations/${id}.png`;
+// Invite links always point at the hosted site, so links made from a downloaded copy still work for anyone.
+const SITE_URL = 'https://olivergptreal.github.io/Olivecord/';
+const siteBase = () => location.protocol === 'file:' ? SITE_URL : location.origin + location.pathname;
 // Anti-spam: SPAM_COUNT messages within SPAM_WINDOW seconds starts a cooldown.
 // The first cooldown is 2 minutes; spamming again within an hour of it ending doubles it, up to 1 hour.
 const SPAM_COUNT = 5, SPAM_WINDOW = 5, COOLDOWN_BASE = 120, COOLDOWN_MAX = 3600, COOLDOWN_RESET = 3600;
@@ -153,7 +158,7 @@ const tagOf = p => { const u = S.usernames.get(p)?.name; return u ? '@' + u : '#
 const isOnline = p => p === pk || (S.presence.get(p)?.ts || 0) > now() - ONLINE_WINDOW;
 function avatarHTML(pr, cls = '', extra = '') {
   const face = pr.pfp ? `<img class="pfp" src="${pr.pfp}" alt="">` : esc([...pr.name][0] || '?');
-  const deco = pr.deco ? `<img class="deco" src="decorations/${pr.deco}.png" alt="">` : '';
+  const deco = pr.deco ? `<img class="deco" src="${decoSrc(pr.deco)}" alt="">` : '';
   return `<div class="avatar ${cls}" style="background:${esc(pr.color)}" ${extra}>${face}${deco}`;
 }
 function avatar(p, cls = '', dot = false) {
@@ -1070,7 +1075,7 @@ function parseInvite(text) {
 }
 function joinInviteModal() {
   modal(`<form><div class="modal-body"><h2>Join a server</h2><p class="sub">Paste an invite link below.</p>
-    <label for="inv">Invite link</label><input id="inv" placeholder="${esc(location.origin + location.pathname)}#invite=…" required></div>
+    <label for="inv">Invite link</label><input id="inv" placeholder="${esc(siteBase())}#invite=…" required></div>
     <div class="modal-foot"><button type="button" class="btn" data-close>Back</button><button class="btn primary" type="submit">Join Server</button></div></form>`, (w, close) => {
     w.querySelector('form').onsubmit = e => {
       e.preventDefault();
@@ -1094,7 +1099,7 @@ function openInvite(id) {
 }
 function inviteModal() {
   const s = liveServer(view.serverId); if (!s) return;
-  const link = `${location.origin}${location.pathname}#invite=${s.id}`;
+  const link = `${siteBase()}#invite=${s.id}`;
   modal(`<div class="modal-body"><h2>Invite friends to ${esc(s.name)}</h2><p class="sub">Send this link to anyone you want to join.</p>
     <div class="copy-row"><input readonly value="${esc(link)}"><button class="btn primary" id="cp">Copy</button></div></div>`, (w) => {
     w.querySelector('#cp').onclick = () => copy(link);
@@ -1189,7 +1194,7 @@ function settingsModal() {
   const pr = profile(pk);
   let color = pr.color, pfp = pr.pfp, deco = pr.deco;
   const decoGrid = () => `<button type="button" class="deco-opt ${!deco ? 'sel' : ''}" data-deco=""><span class="none">None</span></button>` +
-    DECORATIONS.map(d => { const own = prefs.decos.includes(d.id); return `<button type="button" class="deco-opt ${deco === d.id ? 'sel' : ''} ${own ? '' : 'locked'}" data-deco="${d.id}" title="${esc(d.name)}${own ? '' : ' (locked)'}" ${own ? '' : 'disabled'}><img src="decorations/${d.id}.png" alt="${esc(d.name)}">${own ? '' : '<span class="lock">🔒</span>'}</button>`; }).join('');
+    DECORATIONS.map(d => { const own = prefs.decos.includes(d.id); return `<button type="button" class="deco-opt ${deco === d.id ? 'sel' : ''} ${own ? '' : 'locked'}" data-deco="${d.id}" title="${esc(d.name)}${own ? '' : ' (locked)'}" ${own ? '' : 'disabled'}><img src="${decoSrc(d.id)}" alt="${esc(d.name)}">${own ? '' : '<span class="lock">🔒</span>'}</button>`; }).join('');
   modal(`<form><div class="modal-body"><h2>My Account</h2>
     <div style="display:flex;justify-content:center;padding:14px 0 6px" id="prev"></div>
     <div style="display:flex;gap:8px;justify-content:center"><button type="button" class="btn small primary" id="up-pfp">Upload Picture</button><button type="button" class="btn small" id="rm-pfp">Remove Picture</button><input type="file" id="pfp-file" accept="image/*" hidden></div>
