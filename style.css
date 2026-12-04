@@ -250,3 +250,20 @@ input:focus, textarea:focus, select:focus { border-color: var(--accent); }
   .msg .actions { display: flex; opacity: 0; }
   .msg:hover .actions, .msg:focus-within .actions { opacity: 1; }
 }
+
+/* Auth */
+.auth-tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; background: var(--bg-rail); padding: 4px; border-radius: 10px; margin-top: 20px; }
+.auth-tab { background: none; border: 0; padding: 8px; border-radius: 7px; font-weight: 700; color: var(--text-2); }
+.auth-tab.active { background: var(--accent); color: #fff; }
+.auth-form h1 { margin-top: 18px !important; }
+input[type=password] { width: 100%; background: var(--bg-rail); border: 1px solid var(--line); border-radius: 8px; padding: 11px 12px; outline: none; }
+.modal input[type=password] { background: var(--bg-rail); }
+.form-error { color: var(--red); font-size: 14px; margin: 0; font-weight: 600; }
+.btn.busy { opacity: .7; pointer-events: none; }
+.chan .badge, .tab .badge { background: var(--red); color: #fff; border-radius: 10px; font-size: 11px; padding: 1px 6px; font-weight: 800; margin-left: 4px; }
+.pending-label { font-size: 12px; color: var(--muted); }
+.round-btn { width: 36px; height: 36px; border-radius: 50%; border: 0; background: var(--bg-side); color: var(--text-2); font-size: 16px; display: grid; place-items: center; }
+.round-btn:hover { background: var(--bg-active); color: var(--text); }
+.round-btn.ok:hover { color: var(--green); }
+.round-btn.no:hover { color: var(--red); }
+.expire-note { font-size: 12px; color: var(--muted); }

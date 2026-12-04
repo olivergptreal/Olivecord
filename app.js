@@ -15,6 +15,10 @@ const RELAYS = [
 const TAG = 'olivecord';          // every OliveCord event carries ["t","olivecord"]
 const PRESENCE_KIND = 20078;      // ephemeral "I'm online" ping
 const ONLINE_WINDOW = 150;        // seconds a ping counts as online
+const APP_KIND = 30078;           // replaceable app data: logins, friends, joined servers
+const MSG_TTL = 10 * 86400;       // server messages disappear after 10 days
+const DM_TTL = 20 * 86400;        // DMs disappear after 20 days
+const USERNAME_RE = /^[a-z0-9_.]{3,20}$/;
 const COLORS = ['#8b5cf6', '#6d3fe0', '#c026d3', '#ec4899', '#ef4444', '#f97316', '#eab308', '#22c55e', '#14b8a6', '#0ea5e9', '#3b82f6', '#64748b'];
 const QUICK_EMOJI = ['👍', '❤️', '😂', '😮', '😢', '🔥', '🎉', '👀', '💜', '✅', '🙏', '💀'];
 const SERVER_EMOJI = ['', '🎮', '🎵', '🎨', '📚', '💻', '⚽', '🍕', '🌙', '🚀', '🐱', '🎬', '✨', '🏀', '🎧', '📷'];
@@ -81,13 +85,17 @@ const S = {
   pending: new Set(),      // ids of my events not yet acked by a relay
   dmPlain: new Map(),      // my sent DM id -> plaintext
   seen: new Set(),
+  usernames: new Map(),    // pk -> {name, ts}
+  friendActs: new Map(),   // 'from>to' -> {action, ts}
   globalLoaded: false,
+  myDataLoaded: false,
 };
+const bootTime = now();
 const prefs = {
   joined: load('joined', []),          // [{id, at}]
   lastRead: load('lastRead', {}),      // channelId|dm:pk -> ts
   lastChannel: load('lastChannel', {}),// serverId -> channelId
-  friends: load('friends', []),        // [pk]
+  joinedAt: load('joinedAt', 0),
   hiddenDMs: load('hiddenDMs', []),
 };
 let view = load('view', { type: 'home', tab: 'friends' });
@@ -106,9 +114,10 @@ function channelsOf(serverId) {
 function profile(p) {
   const pr = S.profiles.get(p);
   if (!pr) wantProfile(p);
-  return { name: pr?.name || 'user-' + p.slice(0, 6), color: pr?.color || hashColor(p), about: pr?.about || '' };
+  const username = S.usernames.get(p)?.name || '';
+  return { name: pr?.name || username || 'user-' + p.slice(0, 6), username, color: pr?.color || hashColor(p), about: pr?.about || '' };
 }
-const tagOf = p => '#' + p.slice(0, 4);
+const tagOf = p => { const u = S.usernames.get(p)?.name; return u ? '@' + u : '#' + p.slice(0, 4); };
 const isOnline = p => p === pk || (S.presence.get(p)?.ts || 0) > now() - ONLINE_WINDOW;
 function avatar(p, cls = '', dot = false) {
   const pr = profile(p);
@@ -145,7 +154,7 @@ function wantProfile(p) {
   profileTimer = setTimeout(() => {
     const authors = [...profileQueue]; profileQueue = new Set();
     for (let i = 0; i < authors.length; i += 100) {
-      const sub = pool.subscribeMany(RELAYS, [{ kinds: [0], authors: authors.slice(i, i + 100) }], {
+      const sub = pool.subscribeMany(RELAYS, [{ kinds: [0], authors: authors.slice(i, i + 100) }, { kinds: [APP_KIND], authors: authors.slice(i, i + 100), '#d': ['olivecord-login'] }], {
         onevent: ingest, oneose: () => sub.close(),
       });
       setTimeout(() => sub.close(), 8000);
@@ -179,7 +188,7 @@ function ingest(ev) {
     }
     case 42: {
       const ch = (ev.tags.find(t => t[0] === 'e' && t[3] === 'root') || ev.tags.find(t => t[0] === 'e'))?.[1];
-      if (!ch || !ev.content) break;
+      if (!ch || !ev.content || ev.created_at < now() - MSG_TTL) break;
       const list = S.msgs.get(ch) || [];
       list.push(ev);
       if (list.length > 1 && list[list.length - 2].created_at > ev.created_at) list.sort((a, b) => a.created_at - b.created_at);
@@ -188,7 +197,7 @@ function ingest(ev) {
     }
     case 4: {
       const other = ev.pubkey === pk ? tagVal(ev, 'p') : ev.pubkey;
-      if (!other || !isHex64(other)) break;
+      if (!other || !isHex64(other) || ev.created_at < now() - DM_TTL) break;
       if (ev.pubkey !== pk && tagVal(ev, 'p') !== pk) break;
       const add = text => {
         const list = S.dms.get(other) || [];
@@ -222,6 +231,36 @@ function ingest(ev) {
       S.reactionIdx.set(ev.id, { target, emoji, pk: ev.pubkey });
       break;
     }
+    case APP_KIND: {
+      const d = tagVal(ev, 'd') || '';
+      if (d === 'olivecord-login') {
+        const u = ev.tags.find(t => t[0] === 'l' && t[2] === 'olivecord')?.[1];
+        const cur = S.usernames.get(ev.pubkey);
+        if (u && USERNAME_RE.test(u) && (!cur || cur.ts < ev.created_at)) S.usernames.set(ev.pubkey, { name: u, ts: ev.created_at });
+      } else if (d.startsWith('olivecord-friend:')) {
+        const to = d.slice(17);
+        if (!isHex64(to) || (ev.pubkey !== pk && to !== pk)) break;
+        const key = ev.pubkey + '>' + to, cur = S.friendActs.get(key);
+        if (cur && cur.ts > ev.created_at) break;
+        const action = ev.content === 'add' ? 'add' : 'remove';
+        S.friendActs.set(key, { action, ts: ev.created_at });
+        const other = ev.pubkey === pk ? to : ev.pubkey;
+        wantProfile(other);
+        if (ev.pubkey !== pk && action === 'add' && ev.created_at > bootTime && friendState(other) === 'incoming') toast(profile(other).name + ' sent you a friend request!');
+      } else if (d === 'olivecord-joined' && ev.pubkey === pk && ev.created_at > prefs.joinedAt) {
+        const ts = ev.created_at;
+        Promise.resolve(nip04.decrypt(toHex(sk), pk, ev.content)).then(txt => {
+          if (ts <= prefs.joinedAt) return;
+          const list = JSON.parse(txt);
+          if (!Array.isArray(list)) return;
+          prefs.joined = list.filter(j => j && isHex64(j.id)).map(j => ({ id: j.id, at: +j.at || ts }));
+          prefs.joinedAt = ts; savePrefs();
+          prefs.joined.forEach(j => fetchServer(j.id));
+          render();
+        }).catch(() => {});
+      }
+      break;
+    }
     case PRESENCE_KIND: {
       const cur = S.presence.get(ev.pubkey);
       if (cur && cur.ts > ev.created_at) break;
@@ -253,8 +292,8 @@ function resubMessages() {
   msgKey = key;
   msgSub?.close();
   const filters = [];
-  if (current) filters.push({ kinds: [42], '#e': [current], limit: 400 });
-  if (ids.size) filters.push({ kinds: [42], '#e': [...ids], since: now() - 14 * 86400, limit: 2000 });
+  if (current) filters.push({ kinds: [42], '#e': [current], since: now() - MSG_TTL, limit: 500 });
+  if (ids.size) filters.push({ kinds: [42], '#e': [...ids], since: now() - MSG_TTL, limit: 2000 });
   if (!filters.length) return;
   msgSub = pool.subscribeMany(RELAYS, filters, { onevent: ingest });
 }
@@ -266,9 +305,15 @@ function startNetwork() {
     { kinds: [PRESENCE_KIND], '#t': [TAG], since: now() - ONLINE_WINDOW },
   ], { onevent: ingest, oneose: () => { S.globalLoaded = true; render(); } });
   pool.subscribeMany(RELAYS, [
-    { kinds: [4], '#p': [pk], limit: 1000 },
-    { kinds: [4], authors: [pk], limit: 1000 },
+    { kinds: [4], '#p': [pk], since: now() - DM_TTL, limit: 1000 },
+    { kinds: [4], authors: [pk], since: now() - DM_TTL, limit: 1000 },
+    { kinds: [APP_KIND], '#p': [pk], '#t': [TAG] },
   ], { onevent: ingest });
+  pool.subscribeMany(RELAYS, [{ kinds: [APP_KIND], authors: [pk] }], {
+    onevent: ingest,
+    oneose: () => { if (!S.myDataLoaded) { S.myDataLoaded = true; afterMyData(); } },
+  });
+  setTimeout(() => { if (!S.myDataLoaded) { S.myDataLoaded = true; afterMyData(); } }, 8000);
   setTimeout(() => { if (!S.globalLoaded) { S.globalLoaded = true; render(); } }, 6000);
   ping();
   setInterval(ping, 60000);
@@ -291,24 +336,31 @@ async function createChannel(serverId, name, topic) {
   const ev = await publish({ kind: 40, tags: [['t', TAG], ['oc', 'channel'], ['s', serverId]], content: JSON.stringify({ name: slug(name), about: topic }) });
   go({ type: 'server', serverId, channelId: ev.id });
 }
+async function syncJoined() {
+  prefs.joinedAt = now(); savePrefs();
+  try {
+    const content = await nip04.encrypt(toHex(sk), pk, JSON.stringify(prefs.joined));
+    await publish({ kind: APP_KIND, tags: [['d', 'olivecord-joined']], content }, { quiet: true });
+  } catch { /* retried on next change */ }
+}
 function joinServer(id, announce = true) {
-  if (!isJoined(id)) { prefs.joined.push({ id, at: now() }); savePrefs(); }
+  if (!isJoined(id)) { prefs.joined.push({ id, at: now() }); savePrefs(); syncJoined(); }
   if (announce) toast('Joined ' + (S.servers.get(id)?.name || 'server') + '!');
   ping(); resubMessages(); render();
 }
 function leaveServer(id) {
-  prefs.joined = prefs.joined.filter(j => j.id !== id); savePrefs();
+  prefs.joined = prefs.joined.filter(j => j.id !== id); savePrefs(); syncJoined();
   go({ type: 'home', tab: 'friends' });
 }
 async function deleteEvent(id, kindHint) {
   await publish({ kind: 5, tags: [['e', id], ['t', TAG], ...(kindHint ? [['k', String(kindHint)]] : [])] });
 }
 async function sendMessage(channelId, text) {
-  await publish({ kind: 42, tags: [['e', channelId, RELAYS[0], 'root'], ['t', TAG]], content: text });
+  await publish({ kind: 42, tags: [['e', channelId, RELAYS[0], 'root'], ['t', TAG], ['expiration', String(now() + MSG_TTL)]], content: text });
 }
 async function sendDM(other, text) {
   const content = await nip04.encrypt(toHex(sk), other, text);
-  const ev = finalizeEvent({ kind: 4, created_at: now(), tags: [['p', other]], content }, sk);
+  const ev = finalizeEvent({ kind: 4, created_at: now(), tags: [['p', other], ['expiration', String(now() + DM_TTL)]], content }, sk);
   S.dmPlain.set(ev.id, text);
   S.pending.add(ev.id);
   ingest(ev);
@@ -322,23 +374,168 @@ async function toggleReaction(msg, emoji) {
     render();
     await deleteEvent(mine, 7);
   } else {
-    await publish({ kind: 7, tags: [['e', msg.id], ['p', msg.pubkey], ['t', TAG]], content: emoji });
+    await publish({ kind: 7, tags: [['e', msg.id], ['p', msg.pubkey], ['t', TAG], ['expiration', String(Math.max(now(), msg.created_at) + MSG_TTL)]], content: emoji });
   }
 }
 async function saveProfile(name, color, about) {
   await publish({ kind: 0, tags: [], content: JSON.stringify({ name, display_name: name, about, olivecord_color: color }) });
 }
-function addFriend(input) {
-  let p = input.trim();
-  try { if (p.startsWith('npub')) p = nip19.decode(p).data; } catch { p = ''; }
-  if (!isHex64(p)) { toast("That doesn't look like a user ID.", 'error'); return false; }
-  p = p.toLowerCase();
+function friendState(p) {
+  const mine = S.friendActs.get(pk + '>' + p), theirs = S.friendActs.get(p + '>' + pk);
+  const mineOk = mine?.action === 'add' && !(theirs?.action === 'remove' && theirs.ts > mine.ts);
+  const theirsOk = theirs?.action === 'add' && !(mine?.action === 'remove' && mine.ts > theirs.ts);
+  if (mineOk && theirsOk) return 'friends';
+  if (mineOk) return 'outgoing';
+  if (theirsOk) return 'incoming';
+  return 'none';
+}
+function peopleWithState(state) {
+  const set = new Set();
+  for (const k of S.friendActs.keys()) { const [a, b] = k.split('>'); set.add(a === pk ? b : a); }
+  set.delete(pk);
+  return [...set].filter(p => friendState(p) === state).sort((a, b) => profile(a).name.localeCompare(profile(b).name));
+}
+const friendsList = () => peopleWithState('friends');
+async function setFriend(p, action) {
+  await publish({ kind: APP_KIND, tags: [['d', 'olivecord-friend:' + p], ['p', p], ['t', TAG]], content: action });
+}
+async function addFriendByPk(p) {
+  const st = friendState(p);
+  if (st === 'friends') { toast("You're already friends!"); return; }
+  if (st === 'outgoing') { toast('Friend request already sent.'); return; }
+  await setFriend(p, 'add');
+  toast(st === 'incoming' ? `You and ${profile(p).name} are now friends!` : `Friend request sent to ${profile(p).name}!`);
+}
+async function lookupUsername(u) {
+  const evs = await query([{ kinds: [APP_KIND], '#l': [u], '#d': ['olivecord-login'] }], 5000);
+  const ok = evs.filter(e => e.tags.some(t => t[0] === 'l' && t[1] === u && t[2] === 'olivecord')).sort((a, b) => a.created_at - b.created_at);
+  ok.forEach(ingest);
+  return ok[0]?.pubkey || null;
+}
+async function addFriend(input) {
+  let v = input.trim().replace(/^@/, ''), p = null;
+  if (!v) return false;
+  try { if (v.startsWith('npub')) p = nip19.decode(v).data; } catch { p = null; }
+  if (!p && isHex64(v)) p = v.toLowerCase();
+  if (!p) {
+    v = v.toLowerCase();
+    if (!USERNAME_RE.test(v)) { toast("That's not a valid username.", 'error'); return false; }
+    p = await lookupUsername(v);
+    if (!p) { toast(`Couldn't find anyone called @${v}.`, 'error'); return false; }
+  }
   if (p === pk) { toast("That's you!", 'error'); return false; }
-  if (!prefs.friends.includes(p)) prefs.friends.push(p);
-  savePrefs(); wantProfile(p); toast('Friend added!'); render();
+  wantProfile(p);
+  await addFriendByPk(p);
   return true;
 }
 const npub = p => nip19.npubEncode(p);
+
+function query(filters, wait = 5000) {
+  return new Promise(resolve => {
+    const out = new Map(); let done = false, sub = null;
+    const fin = () => { if (done) return; done = true; sub?.close(); resolve([...out.values()]); };
+    sub = pool.subscribeMany(RELAYS, filters, { onevent: e => out.set(e.id, e), oneose: () => setTimeout(fin, 0) });
+    setTimeout(fin, wait);
+  });
+}
+
+/* ------------------------------------------------------------------ accounts */
+// Your account key is encrypted with your password (PBKDF2 + AES-GCM) and stored on the relays,
+// so you can log in from any device with just your username and password.
+const b64 = u8 => btoa(String.fromCharCode(...u8));
+const unb64 = str => Uint8Array.from(atob(str), c => c.charCodeAt(0));
+async function passwordKey(password, salt) {
+  const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(password), 'PBKDF2', false, ['deriveKey']);
+  return crypto.subtle.deriveKey({ name: 'PBKDF2', salt, iterations: 310000, hash: 'SHA-256' }, base, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+}
+async function lockKey(keyBytes, password) {
+  const salt = crypto.getRandomValues(new Uint8Array(16)), iv = crypto.getRandomValues(new Uint8Array(12));
+  const ct = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, await passwordKey(password, salt), keyBytes));
+  return JSON.stringify({ v: 1, salt: b64(salt), iv: b64(iv), ct: b64(ct) });
+}
+async function unlockKey(content, password) {
+  const c = JSON.parse(content);
+  return new Uint8Array(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: unb64(c.iv) }, await passwordKey(password, unb64(c.salt)), unb64(c.ct)));
+}
+async function loginRecord(keyBytes, username, password) {
+  return finalizeEvent({
+    kind: APP_KIND, created_at: now(),
+    tags: [['d', 'olivecord-login'], ['L', 'olivecord'], ['l', username, 'olivecord'], ['t', TAG]],
+    content: await lockKey(keyBytes, password),
+  }, keyBytes);
+}
+async function sendSigned(ev) {
+  try { await Promise.any(pool.publish(RELAYS, ev)); return true; } catch { return false; }
+}
+async function usernameTaken(username, exceptPk) {
+  const evs = await query([{ kinds: [APP_KIND], '#l': [username], '#d': ['olivecord-login'] }], 6000);
+  return evs.some(e => e.pubkey !== exceptPk && e.tags.some(t => t[0] === 'l' && t[1] === username && t[2] === 'olivecord'));
+}
+function checkNewCredentials(username, pass, pass2) {
+  if (!USERNAME_RE.test(username)) return 'Usernames are 3–20 characters: letters, numbers, _ and . only.';
+  if (pass.length < 8) return 'Your password needs at least 8 characters.';
+  if (pass !== pass2) return "Those passwords don't match.";
+  return null;
+}
+async function signUp(username, pass) {
+  if (await usernameTaken(username, null)) return 'That username is taken. Try another one.';
+  const key = generateSecretKey();
+  const rec = await loginRecord(key, username, pass);
+  const color = COLORS[Math.floor(Math.random() * COLORS.length)];
+  const prof = finalizeEvent({ kind: 0, created_at: now(), tags: [], content: JSON.stringify({ name: username, display_name: username, olivecord_color: color }) }, key);
+  if (!await sendSigned(rec)) return "Couldn't reach the chat network. Check your connection and try again.";
+  sendSigned(prof);
+  ingest(rec); ingest(prof);
+  store('sk', toHex(key));
+  return null;
+}
+async function logIn(username, pass) {
+  const evs = await query([{ kinds: [APP_KIND], '#l': [username], '#d': ['olivecord-login'] }], 6000);
+  const recs = evs.filter(e => e.tags.some(t => t[0] === 'l' && t[1] === username && t[2] === 'olivecord'));
+  if (!recs.length) return "We couldn't find an account with that username.";
+  for (const e of recs.sort((a, b) => b.created_at - a.created_at)) {
+    try {
+      const key = await unlockKey(e.content, pass);
+      if (key.length === 32 && getPublicKey(key) === e.pubkey) { store('sk', toHex(key)); return null; }
+    } catch { /* wrong password for this record */ }
+  }
+  return 'Wrong password. Try again.';
+}
+function afterMyData() {
+  if (prefs.joined.length && !prefs.joinedAt) syncJoined();
+  if (!S.usernames.has(pk)) saveAccountModal();
+}
+function saveAccountModal() {
+  const suggestion = profile(pk).name.toLowerCase().replace(/[^a-z0-9_.]/g, '').slice(0, 20);
+  modal(`<form><div class="modal-body"><h2>Save your account</h2><p class="sub">Pick a username and password so you can log back in from any device.</p>
+    <label for="sa-user">Username</label><input id="sa-user" maxlength="20" autocapitalize="none" spellcheck="false" autocomplete="username" value="${esc(suggestion)}" required>
+    <label for="sa-pass">Password</label><input id="sa-pass" type="password" minlength="8" autocomplete="new-password" placeholder="at least 8 characters" required>
+    <label for="sa-pass2">Confirm password</label><input id="sa-pass2" type="password" minlength="8" autocomplete="new-password" required>
+    <p class="form-error hidden" id="sa-err"></p></div>
+    <div class="modal-foot"><button class="btn primary" type="submit">Save Account</button></div></form>`, (w, close) => {
+    const err = w.querySelector('#sa-err');
+    w.querySelector('form').onsubmit = async e => {
+      e.preventDefault();
+      const btn = w.querySelector('button[type=submit]');
+      const u = w.querySelector('#sa-user').value.trim().toLowerCase(), p1 = w.querySelector('#sa-pass').value, p2 = w.querySelector('#sa-pass2').value;
+      const bad = checkNewCredentials(u, p1, p2);
+      if (bad) { err.textContent = bad; err.classList.remove('hidden'); return; }
+      btn.classList.add('busy'); btn.textContent = 'Saving…';
+      let msg = null;
+      if (await usernameTaken(u, pk)) msg = 'That username is taken. Try another one.';
+      else { const rec = await loginRecord(sk, u, p1); if (await sendSigned(rec)) ingest(rec); else msg = "Couldn't reach the chat network. Try again."; }
+      btn.classList.remove('busy'); btn.textContent = 'Save Account';
+      if (msg) { err.textContent = msg; err.classList.remove('hidden'); return; }
+      close(); toast('Account saved! Log in anywhere with @' + u); render();
+    };
+  }, { locked: true });
+}
+async function changePassword(newPass) {
+  const u = S.usernames.get(pk)?.name;
+  if (!u) { saveAccountModal(); return; }
+  const rec = await loginRecord(sk, u, newPass);
+  if (await sendSigned(rec)) { ingest(rec); toast('Password changed!'); } else toast("Couldn't reach the chat network. Try again.", 'error');
+}
 
 /* ------------------------------------------------------------------ navigation */
 function go(v) {
@@ -408,7 +605,7 @@ function updateTitle() {
 }
 
 function renderRail() {
-  const dmUnread = [...S.dms.keys()].some(o => dmUnreadCount(o) > 0);
+  const dmUnread = [...S.dms.keys()].some(o => dmUnreadCount(o) > 0) || peopleWithState('incoming').length > 0;
   let h = `<div class="rail-item ${view.type === 'home' || view.type === 'dm' ? 'active' : ''} ${dmUnread ? 'unread' : ''}"><button class="rail-btn" data-go="home" data-tip="Direct Messages" aria-label="Direct Messages"><div class="logo-mark" style="width:30px;height:30px"></div></button></div><div class="rail-sep"></div>`;
   for (const id of joinedIds()) {
     const s = liveServer(id);
@@ -440,17 +637,17 @@ function renderSidebar() {
     $('#sb-body').innerHTML = h;
   } else {
     $('#sb-head').innerHTML = `<span class="title">Direct Messages</span>`;
-    let h = `<button class="chan ${view.type === 'home' && view.tab !== 'explore' ? 'active' : ''}" data-go="home"><span class="hash">👥</span><span class="name">Friends</span></button>
+    let h = `<button class="chan ${view.type === 'home' && view.tab !== 'explore' ? 'active' : ''}" data-go="home"><span class="hash">👥</span><span class="name">Friends</span>${peopleWithState('incoming').length ? `<span class="badge">${peopleWithState('incoming').length}</span>` : ''}</button>
       <button class="chan ${view.type === 'explore' ? 'active' : ''}" data-go="explore"><span class="hash">🧭</span><span class="name">Explore Servers</span></button>
       <div class="sb-section"><span>Direct Messages</span><button data-act="new-dm" title="New message" aria-label="New message">+</button></div>`;
-    const convos = [...S.dms.entries()].filter(([o]) => !prefs.hiddenDMs.includes(o))
+    const convos = [...S.dms.entries()].filter(([o, l]) => !prefs.hiddenDMs.includes(o) && l.some(m => m.created_at > now() - DM_TTL))
       .sort((a, b) => (b[1].at(-1)?.created_at || 0) - (a[1].at(-1)?.created_at || 0));
     if (view.type === 'dm' && !S.dms.has(view.pk)) convos.unshift([view.pk, []]);
     for (const [o] of convos) {
       const n = dmUnreadCount(o);
       h += `<button class="chan ${view.type === 'dm' && view.pk === o ? 'active' : ''} ${n ? 'unread' : ''}" data-dm="${o}">${avatar(o, 'sm', true)}<span class="name">${esc(profile(o).name)}</span>${n ? `<span class="badge">${n}</span>` : ''}</button>`;
     }
-    if (!convos.length) h += `<p class="muted" style="padding:6px 8px;font-size:13px">No conversations yet. Add a friend to start chatting.</p>`;
+    if (!convos.length) h += `<p class="muted" style="padding:6px 8px;font-size:13px">No conversations yet. Message a friend to start chatting.</p>`;
     $('#sb-body').innerHTML = h;
   }
 }
@@ -497,16 +694,16 @@ function renderMain() {
     composer.classList.remove('hidden');
     composer.classList.toggle('disabled', !isJoined(s.id));
     $('#input').placeholder = isJoined(s.id) ? `Message #${c.name}` : 'Join this server to chat';
-    const list = (S.msgs.get(c.id) || []).filter(m => !isDeleted(m.id, m.pubkey));
-    setContent(`<div class="messages"><div class="chan-intro"><div class="big-hash">#</div><h1>Welcome to #${esc(c.name)}!</h1><p class="muted">This is the start of the #${esc(c.name)} channel.${c.topic ? ' ' + esc(c.topic) : ''}</p></div>${renderMessages(list.map(m => ({ id: m.id, from: m.pubkey, text: m.content, created_at: m.created_at, ev: m })), true)}</div>`);
+    const list = (S.msgs.get(c.id) || []).filter(m => !isDeleted(m.id, m.pubkey) && m.created_at > now() - MSG_TTL);
+    setContent(`<div class="messages"><div class="chan-intro"><div class="big-hash">#</div><h1>Welcome to #${esc(c.name)}!</h1><p class="muted">This is the start of the #${esc(c.name)} channel.${c.topic ? ' ' + esc(c.topic) : ''}</p><p class="expire-note">Messages here disappear after 10 days.</p></div>${renderMessages(list.map(m => ({ id: m.id, from: m.pubkey, text: m.content, created_at: m.created_at, ev: m })), true)}</div>`);
   } else if (view.type === 'dm') {
     const o = view.pk, pr = profile(o);
     setHead(`${menuBtn}${avatar(o, 'sm', true)}<h2>${esc(pr.name)}</h2><span class="topic">${tagOf(o)}</span><span class="spacer"></span>
       <button class="icon-btn" data-user="${o}" title="Profile" aria-label="Profile"><svg width="20" height="20" viewBox="0 0 24 24"><path fill="currentColor" d="M12 12a4 4 0 1 0-4-4 4 4 0 0 0 4 4zm0 2c-2.7 0-8 1.3-8 4v2h16v-2c0-2.7-5.3-4-8-4z"/></svg></button>`);
     composer.classList.remove('hidden', 'disabled');
     $('#input').placeholder = `Message @${pr.name}`;
-    const list = S.dms.get(o) || [];
-    setContent(`<div class="messages"><div class="chan-intro">${avatar(o, 'lg')}<h1 style="margin-top:10px">${esc(pr.name)}</h1><p class="muted">This is the beginning of your direct message history with <b>${esc(pr.name)}</b>. Messages here are encrypted.</p></div>${renderMessages(list, false)}</div>`);
+    const list = (S.dms.get(o) || []).filter(m => m.created_at > now() - DM_TTL);
+    setContent(`<div class="messages"><div class="chan-intro">${avatar(o, 'lg')}<h1 style="margin-top:10px">${esc(pr.name)}</h1><p class="muted">This is the beginning of your direct message history with <b>${esc(pr.name)}</b>. Messages here are encrypted and disappear after 20 days.</p></div>${renderMessages(list, false)}</div>`);
   } else if (view.type === 'explore') {
     setHead(`${menuBtn}<span class="hash">🧭</span><h2>Explore</h2>`);
     composer.classList.add('hidden');
@@ -577,23 +774,35 @@ function renderExploreGrid() {
 }
 
 function renderFriends() {
-  setHead(`${menuBtn}<span class="hash">👥</span><h2>Friends</h2>`);
-  const friends = prefs.friends;
-  const rows = friends.map(f => {
-    const pr = profile(f);
-    return `<div class="friend-row">${avatar(f, '', true)}<div class="info"><b>${esc(pr.name)}</b><small>${isOnline(f) ? 'Online' : 'Offline'} · ${tagOf(f)}</small></div>
-      <button class="btn small primary" data-dm="${f}">Message</button><button class="btn small" data-act="remove-friend" data-id="${f}">Remove</button></div>`;
-  }).join('');
-  setContent(`<div class="page">
-    <h2 style="margin:0 0 4px">Add Friend</h2>
-    <p class="muted" style="margin:0">Paste a friend's user ID. They can find it in their settings.</p>
-    <form class="add-friend" id="add-friend-form"><input id="friend-id" placeholder="npub1…" autocomplete="off"><button class="btn primary" type="submit">Add Friend</button></form>
-    <div class="note" style="margin-bottom:20px">Your user ID: <code style="word-break:break-all">${npub(pk)}</code> <button class="link-btn" style="margin:0 0 0 6px" data-act="copy-id">Copy</button></div>
-    <h3 style="margin:0 0 8px;font-size:13px;text-transform:uppercase;color:var(--muted)">All friends (${friends.length})</h3>
-    ${rows || '<div class="empty"><div class="logo-mark"></div>No friends yet. Add someone by their user ID, or click anyone in a server to message them.</div>'}
-  </div>`);
+  const tab = ['online', 'all', 'pending', 'add'].includes(view.tab) ? view.tab : 'online';
+  const incoming = peopleWithState('incoming'), outgoing = peopleWithState('outgoing'), friends = friendsList();
+  setHead(`${menuBtn}<span class="hash">👥</span><h2>Friends</h2><span class="spacer" style="flex:0 0 8px"></span><div class="tabs">
+    <button class="tab ${tab === 'online' ? 'active' : ''}" data-act="tab" data-tab="online">Online</button>
+    <button class="tab ${tab === 'all' ? 'active' : ''}" data-act="tab" data-tab="all">All</button>
+    <button class="tab ${tab === 'pending' ? 'active' : ''}" data-act="tab" data-tab="pending">Pending${incoming.length ? `<span class="badge">${incoming.length}</span>` : ''}</button>
+    <button class="tab ${tab === 'add' ? 'active' : 'green'}" data-act="tab" data-tab="add">Add Friend</button></div>`);
+  const row = (f, sub, buttons) => `<div class="friend-row">${avatar(f, '', true)}<div class="info"><b>${esc(profile(f).name)}</b><small>${sub}</small></div>${buttons}</div>`;
+  const heading = t => `<h3 style="margin:0 0 8px;font-size:13px;text-transform:uppercase;color:var(--muted)">${t}</h3>`;
+  const empty = t => `<div class="empty"><div class="logo-mark"></div>${t}</div>`;
+  const msgBtn = f => `<button class="round-btn" data-dm="${f}" title="Message" aria-label="Message">💬</button>`;
+  let body = '';
+  if (tab === 'add') {
+    body = `<h2 style="margin:0 0 4px">Add Friend</h2><p class="muted" style="margin:0">You can add friends with their OliveCord username.</p>
+      <form class="add-friend" id="add-friend-form"><input id="friend-id" placeholder="Enter a username" autocomplete="off" autocapitalize="none" spellcheck="false"><button class="btn primary" type="submit">Send Friend Request</button></form>
+      <div class="note">Your username: <b>${esc(tagOf(pk))}</b> <button class="link-btn" style="margin:0 0 0 6px" data-act="copy-username">Copy</button></div>`;
+  } else if (tab === 'pending') {
+    body = heading(`Pending — ${incoming.length + outgoing.length}`) +
+      incoming.map(f => row(f, 'Incoming Friend Request · ' + esc(tagOf(f)), `<button class="round-btn ok" data-act="accept-friend" data-id="${f}" title="Accept" aria-label="Accept">✓</button><button class="round-btn no" data-act="decline-friend" data-id="${f}" title="Ignore" aria-label="Ignore">✕</button>`)).join('') +
+      outgoing.map(f => row(f, 'Outgoing Friend Request · ' + esc(tagOf(f)), `<button class="round-btn no" data-act="decline-friend" data-id="${f}" title="Cancel" aria-label="Cancel request">✕</button>`)).join('');
+    if (!incoming.length && !outgoing.length) body += empty('There are no pending friend requests.');
+  } else {
+    const list = tab === 'online' ? friends.filter(isOnline) : friends;
+    body = heading(`${tab === 'online' ? 'Online' : 'All friends'} — ${list.length}`) +
+      list.map(f => row(f, (isOnline(f) ? 'Online' : 'Offline') + ' · ' + esc(tagOf(f)), `${msgBtn(f)}<button class="round-btn no" data-act="remove-friend" data-id="${f}" title="Remove friend" aria-label="Remove friend">✕</button>`)).join('');
+    if (!list.length) body += empty(tab === 'online' && friends.length ? 'None of your friends are online right now.' : 'No friends yet. Click <b>Add Friend</b> to send a request.');
+  }
+  setContent(`<div class="page">${body}</div>`);
 }
-
 function renderMembers() {
   const el = $('#members');
   if (view.type !== 'server') { el.innerHTML = ''; return; }
@@ -609,13 +818,13 @@ function renderMembers() {
 }
 
 /* ------------------------------------------------------------------ modals & menus */
-function modal(html, onMount) {
+function modal(html, onMount, { locked = false } = {}) {
   const wrap = document.createElement('div');
   wrap.className = 'modal-wrap';
   wrap.innerHTML = `<div class="modal" role="dialog" aria-modal="true">${html}</div>`;
   const close = () => { wrap.remove(); document.removeEventListener('keydown', onKey); };
-  const onKey = e => { if (e.key === 'Escape') close(); };
-  wrap.addEventListener('mousedown', e => { if (e.target === wrap) close(); });
+  const onKey = e => { if (e.key === 'Escape' && !locked) close(); };
+  wrap.addEventListener('mousedown', e => { if (e.target === wrap && !locked) close(); });
   wrap.addEventListener('click', e => { if (e.target.closest('[data-close]')) close(); });
   document.addEventListener('keydown', onKey);
   $('#modal-root').appendChild(wrap);
@@ -735,31 +944,42 @@ function emojiPicker(anchor, onPick) {
 }
 function profileModal(p) {
   const pr = profile(p);
-  const isFriend = prefs.friends.includes(p);
-  modal(`<div class="modal-body profile-card">${avatar(p, 'lg', true)}<h2 style="margin-top:6px">${esc(pr.name)}</h2><span class="tag">${tagOf(p)} · ${isOnline(p) ? 'Online' : 'Offline'}</span>
+  const st = p === pk ? 'me' : friendState(p);
+  const friendBtn = {
+    none: '<button class="btn" style="flex:1" data-a="friend">Add Friend</button>',
+    outgoing: '<button class="btn" style="flex:1" data-a="unfriend">Cancel Request</button>',
+    incoming: '<button class="btn" style="flex:1;background:var(--green)" data-a="friend">Accept Request</button>',
+    friends: '<button class="btn" style="flex:1" data-a="unfriend">Remove Friend</button>',
+  }[st] || '';
+  modal(`<div class="modal-body profile-card">${avatar(p, 'lg', true)}<h2 style="margin-top:6px">${esc(pr.name)}</h2><span class="tag">${esc(tagOf(p))} · ${isOnline(p) ? 'Online' : 'Offline'}${st === 'friends' ? ' · Friend' : ''}</span>
     ${pr.about ? `<p style="margin:4px 0;color:var(--text-2)">${esc(pr.about)}</p>` : ''}
-    ${p === pk ? '<button class="btn primary wide" data-a="settings">Edit Profile</button>' : `<div style="display:flex;gap:8px;width:100%;margin-top:8px"><button class="btn primary" style="flex:1" data-a="msg">Message</button>${isFriend ? '' : '<button class="btn" style="flex:1" data-a="friend">Add Friend</button>'}</div>`}
-    <button class="link-btn" data-a="copy">Copy user ID</button></div>`, (w, close) => {
+    ${p === pk ? '<button class="btn primary wide" data-a="settings">Edit Profile</button>' : `<div style="display:flex;gap:8px;width:100%;margin-top:8px"><button class="btn primary" style="flex:1" data-a="msg">Message</button>${friendBtn}</div>`}</div>`, (w, close) => {
     w.onclick = e => {
       const a = e.target.closest('[data-a]')?.dataset.a; if (!a) return;
-      if (a === 'msg') { close(); go({ type: 'dm', pk: p }); }
-      if (a === 'friend') { addFriend(p); close(); }
-      if (a === 'copy') copy(npub(p));
-      if (a === 'settings') { close(); settingsModal(); }
+      close();
+      if (a === 'msg') go({ type: 'dm', pk: p });
+      if (a === 'friend') addFriendByPk(p);
+      if (a === 'unfriend') setFriend(p, 'remove');
+      if (a === 'settings') settingsModal();
     };
   });
 }
 function newDMModal() {
-  const options = [...new Set([...prefs.friends, ...S.dms.keys()])];
+  const options = [...new Set([...friendsList(), ...S.dms.keys()])];
   modal(`<form><div class="modal-body"><h2>New Message</h2>
     ${options.length ? `<label>Friends</label><div style="display:grid;gap:4px;max-height:220px;overflow:auto">${options.map(f => `<button type="button" class="chan" data-dm="${f}" data-close>${avatar(f, 'sm')}<span class="name">${esc(profile(f).name)}</span></button>`).join('')}</div>` : ''}
-    <label for="dm-id">Or paste a user ID</label><input id="dm-id" placeholder="npub1…" autocomplete="off"></div>
+    <label for="dm-id">Or enter a username</label><input id="dm-id" placeholder="username" autocomplete="off" autocapitalize="none"></div>
     <div class="modal-foot"><button type="button" class="btn" data-close>Cancel</button><button class="btn primary" type="submit">Start Chat</button></div></form>`, (w, close) => {
-    w.querySelector('form').onsubmit = e => {
+    w.querySelector('form').onsubmit = async e => {
       e.preventDefault();
-      let v = w.querySelector('#dm-id').value.trim();
+      let v = w.querySelector('#dm-id').value.trim().replace(/^@/, '');
       try { if (v.startsWith('npub')) v = nip19.decode(v).data; } catch { v = ''; }
-      if (!isHex64(v)) { toast("That doesn't look like a user ID.", 'error'); return; }
+      if (!isHex64(v)) {
+        const u = v.toLowerCase();
+        v = USERNAME_RE.test(u) ? await lookupUsername(u) : null;
+        if (!v) { toast(`Couldn't find anyone called @${u}.`, 'error'); return; }
+      }
+      if (v === pk) { toast("That's you!", 'error'); return; }
       close(); go({ type: 'dm', pk: v.toLowerCase() });
     };
   });
@@ -772,17 +992,23 @@ function settingsModal() {
     <label for="st-name">Display name</label><input id="st-name" maxlength="32" value="${esc(pr.name)}" required>
     <label for="st-about">About me</label><input id="st-about" maxlength="190" value="${esc(pr.about)}">
     <label>Avatar color</label><div class="swatches">${COLORS.map(c => `<button type="button" class="swatch ${c === color ? 'sel' : ''}" data-c="${c}" style="background:${c}" aria-label="Color ${c}"></button>`).join('')}</div>
-    <label>Your user ID (share it so friends can add you)</label><div class="copy-row"><input readonly value="${npub(pk)}"><button type="button" class="btn" id="cp-id">Copy</button></div>
-    <label>Account key</label>
-    <div class="warn">Your account lives in this browser. Save your secret key somewhere safe to log in on another device or if you clear your browser. Never share it with anyone.</div>
+    <label>Username</label><div class="copy-row"><input readonly value="${esc(tagOf(pk))}"><button type="button" class="btn" id="cp-id">Copy</button></div>
+    <label for="st-pass">Change password</label><div class="copy-row"><input id="st-pass" type="password" minlength="8" placeholder="New password (8+ characters)" autocomplete="new-password"><button type="button" class="btn" id="chg-pass">Change</button></div>
+    <label>Recovery key</label>
+    <div class="warn">If you ever forget your password, this key is the only way back into your account. Keep it somewhere safe and never share it.</div>
     <div class="copy-row"><input readonly id="nsec" type="password" value="${nip19.nsecEncode(sk)}"><button type="button" class="btn" id="show">Show</button><button type="button" class="btn" id="cp-sk">Copy</button></div>
     <button type="button" class="link-btn" id="logout" style="color:var(--red);margin-top:4px">Log out</button>
     </div><div class="modal-foot"><button type="button" class="btn" data-close>Cancel</button><button class="btn primary" type="submit">Save</button></div></form>`, (w, close) => {
     w.querySelector('.swatches').onclick = e => { const b = e.target.closest('[data-c]'); if (!b) return; color = b.dataset.c; w.querySelectorAll('.swatch').forEach(x => x.classList.toggle('sel', x === b)); w.querySelector('#prev .avatar').style.background = color; };
-    w.querySelector('#cp-id').onclick = () => copy(npub(pk));
+    w.querySelector('#cp-id').onclick = () => copy(S.usernames.get(pk)?.name || npub(pk));
+    w.querySelector('#chg-pass').onclick = () => {
+      const v = w.querySelector('#st-pass').value;
+      if (v.length < 8) { toast('Your password needs at least 8 characters.', 'error'); return; }
+      w.querySelector('#st-pass').value = ''; changePassword(v);
+    };
     w.querySelector('#show').onclick = e => { const i = w.querySelector('#nsec'); i.type = i.type === 'password' ? 'text' : 'password'; e.target.textContent = i.type === 'password' ? 'Show' : 'Hide'; };
     w.querySelector('#cp-sk').onclick = () => copy(nip19.nsecEncode(sk));
-    w.querySelector('#logout').onclick = () => confirmModal('Log out?', "Make sure you've saved your secret key first, or you won't be able to get this account back.", 'Log Out', () => {
+    w.querySelector('#logout').onclick = () => confirmModal('Log out?', S.usernames.has(pk) ? `You can log back in any time as <b>${esc(tagOf(pk))}</b>.` : "You haven't set a password yet, so save your recovery key first or you won't be able to get this account back.", 'Log Out', () => {
       for (const k of Object.keys(localStorage)) if (k.startsWith('olivecord:')) localStorage.removeItem(k);
       location.hash = ''; location.reload();
     });
@@ -790,7 +1016,7 @@ function settingsModal() {
   });
 }
 function importKeyModal() {
-  modal(`<form><div class="modal-body"><h2>Log in with your key</h2><p class="sub">Paste the secret key you saved from OliveCord settings.</p>
+  modal(`<form><div class="modal-body"><h2>Log in with your recovery key</h2><p class="sub">Paste the recovery key from your OliveCord settings.</p>
     <label for="imp">Secret key</label><input id="imp" type="password" placeholder="nsec1…" required autocomplete="off"></div>
     <div class="modal-foot"><button type="button" class="btn" data-close>Cancel</button><button class="btn primary" type="submit">Log In</button></div></form>`, (w, close) => {
     w.querySelector('form').onsubmit = e => {
@@ -814,7 +1040,7 @@ document.addEventListener('click', e => {
   let el = t.closest('[data-go],[data-server],[data-channel],[data-dm],[data-act],[data-user]');
   if (!el) return;
   if (el.dataset.user && !el.dataset.act) { const outer = el.parentElement?.closest('[data-dm],[data-channel]'); if (outer) el = outer; }
-  if (el.dataset.go) return go({ type: el.dataset.go, tab: 'friends' });
+  if (el.dataset.go) return go({ type: el.dataset.go, tab: view.type === 'home' ? view.tab : 'online' });
   if (el.dataset.server) return go({ type: 'server', serverId: el.dataset.server });
   if (el.dataset.channel) return go({ type: 'server', serverId: view.serverId, channelId: el.dataset.channel });
   if (el.dataset.dm) return go({ type: 'dm', pk: el.dataset.dm });
@@ -829,8 +1055,12 @@ document.addEventListener('click', e => {
     case 'settings': return settingsModal();
     case 'new-dm': return newDMModal();
     case 'copy-id': return copy(npub(pk));
+    case 'copy-username': return copy(S.usernames.get(pk)?.name || npub(pk));
+    case 'tab': view.tab = el.dataset.tab; savePrefs(); return render();
+    case 'accept-friend': return addFriendByPk(id);
+    case 'decline-friend': return setFriend(id, 'remove');
     case 'toggle-nav': return $('#app').classList.toggle('nav-open');
-    case 'remove-friend': prefs.friends = prefs.friends.filter(f => f !== id); savePrefs(); return render();
+    case 'remove-friend': return confirmModal('Remove friend', `Remove <b>${esc(profile(id).name)}</b> from your friends?`, 'Remove Friend', () => setFriend(id, 'remove'));
     case 'del-msg': return confirmModal('Delete Message', 'Are you sure you want to delete this message?', 'Delete', () => deleteEvent(id, 42));
     case 'react': {
       const msg = (S.msgs.get(view.channelId) || []).find(m => m.id === id);
@@ -856,7 +1086,7 @@ $('#rail').addEventListener('mouseover', e => {
 $('#rail').addEventListener('mouseleave', () => document.querySelector('.rail-tip')?.remove());
 document.addEventListener('input', e => { if (e.target.id === 'explore-q') renderExploreGrid(); });
 document.addEventListener('submit', e => {
-  if (e.target.id === 'add-friend-form') { e.preventDefault(); if (addFriend($('#friend-id').value)) $('#friend-id').value = ''; }
+  if (e.target.id === 'add-friend-form') { e.preventDefault(); const i = $('#friend-id'); addFriend(i.value).then(ok => { if (ok) { i.value = ''; } }); }
 });
 document.addEventListener('keydown', e => {
   if (e.target.classList?.contains('card') && e.key === 'Enter') e.target.click();
@@ -891,7 +1121,7 @@ function boot() {
   if (!saved || !isHex64(saved)) {
     $('#boot').classList.add('hidden');
     $('#welcome').classList.remove('hidden');
-    $('#welcome-name').focus();
+    (location.hash.includes('invite') ? showAuth('signup') : showAuth('login'));
     return;
   }
   sk = fromHex(saved); pk = getPublicKey(sk);
@@ -901,20 +1131,42 @@ function boot() {
   wantProfile(pk);
   startNetwork();
   joinedIds().forEach(fetchServer);
-  const pendingName = load('pendingName', null);
-  if (pendingName) { saveProfile(pendingName.name, pendingName.color, ''); store('pendingName', null); localStorage.removeItem(LSK('pendingName')); }
-  if (view.type === 'server' && !view.serverId) view = { type: 'home', tab: 'friends' };
+  if (view.type === 'server' && !view.serverId) view = { type: 'home', tab: 'online' };
   render();
   checkInviteHash();
 }
-$('#welcome-form').addEventListener('submit', e => {
-  e.preventDefault();
-  const name = clip($('#welcome-name').value, 32); if (!name) return;
-  const key = generateSecretKey();
-  store('sk', toHex(key));
-  store('pendingName', { name, color: COLORS[Math.floor(Math.random() * COLORS.length)] });
-  if (!parseInvite(location.hash)) view = { type: 'explore' };
+function showAuth(which) {
+  document.querySelectorAll('.auth-tab').forEach(b => b.classList.toggle('active', b.dataset.auth === which));
+  $('#login-form').classList.toggle('hidden', which !== 'login');
+  $('#signup-form').classList.toggle('hidden', which !== 'signup');
+  $(which === 'login' ? '#login-user' : '#signup-user').focus();
+}
+document.querySelectorAll('.auth-tab').forEach(b => b.addEventListener('click', () => showAuth(b.dataset.auth)));
+async function runAuth(form, errEl, label, fn) {
+  const btn = form.querySelector('button[type=submit]');
+  errEl.classList.add('hidden');
+  btn.classList.add('busy'); btn.textContent = 'Please wait…';
+  let msg;
+  try { msg = await fn(); } catch { msg = 'Something went wrong. Try again.'; }
+  btn.classList.remove('busy'); btn.textContent = label;
+  if (msg) { errEl.textContent = msg; errEl.classList.remove('hidden'); return; }
   boot();
+}
+$('#login-form').addEventListener('submit', e => {
+  e.preventDefault();
+  const u = $('#login-user').value.trim().replace(/^@/, '').toLowerCase(), pw = $('#login-pass').value;
+  runAuth(e.target, $('#login-error'), 'Log In', () => logIn(u, pw));
+});
+$('#signup-form').addEventListener('submit', e => {
+  e.preventDefault();
+  const u = $('#signup-user').value.trim().replace(/^@/, '').toLowerCase(), p1 = $('#signup-pass').value, p2 = $('#signup-pass2').value;
+  runAuth(e.target, $('#signup-error'), 'Create Account', async () => {
+    const bad = checkNewCredentials(u, p1, p2);
+    if (bad) return bad;
+    const err = await signUp(u, p1);
+    if (!err && !parseInvite(location.hash)) view = { type: 'explore' };
+    return err;
+  });
 });
 $('#welcome-import').addEventListener('click', importKeyModal);
 boot();

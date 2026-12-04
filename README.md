@@ -13,17 +13,20 @@ It's a plain static site (HTML, CSS, JavaScript) that runs free on **GitHub Page
 
 ## Features
 
-- **Accounts:** pick a display name and you're in. No email or password. Your account key is stored in your browser, and you can back it up in Settings to log in on another device.
-- **Servers:** create a server with a name, icon and description. The owner can add or delete channels and delete the server.
+- **Accounts:** sign up with a username and password, then log in from any device. Usernames are unique. Your account key is encrypted with your password before it's stored. You can change your password in Settings, which also has a recovery key in case you forget it.
+- **Friends:** send friend requests by username. There's a Pending tab to accept or ignore requests, plus Online and All lists, and you can remove friends.
+- **Servers:** create a server with a name, icon and description. The owner can add or delete channels and delete the server. Servers you join are saved to your account, so they show up on every device.
 - **Invites:** share an invite link (`…#invite=<server id>`). Anyone can also find servers in **Explore**.
 - **Chat:** real-time messages with **bold**, *italic*, `code`, ```code blocks```, ~~strikethrough~~ and clickable links. You can react with emoji and delete your own messages.
+- **Disappearing messages:** server messages vanish after **10 days**, and DMs after **20 days**.
 - **Members list:** shows who's online and who's offline. The server owner gets a 👑.
-- **Friends & DMs:** add friends by user ID, or click anyone's name to message them. DMs are end-to-end encrypted.
-- **Unread markers:** shown on servers, channels and DMs.
+- **DMs:** end-to-end encrypted direct messages.
+- **Unread markers:** shown on servers, channels, DMs and friend requests.
 - Works on phones too.
 
 ## Good to know
 
 - Server channels are **public**: anyone can read them, like a public Discord server. DMs are encrypted, but who you messaged and when is visible.
-- Clearing your browser data logs you out. Save your secret key from **Settings** first if you want to keep your account.
+- Message expiry uses NIP-40 expiration tags. Relays that support it delete expired messages, and OliveCord hides them everywhere either way.
+- There's no "forgot password" email. If you lose your password, log in with the recovery key from **Settings**.
 - To change relays, edit the `RELAYS` list at the top of `app.js`.

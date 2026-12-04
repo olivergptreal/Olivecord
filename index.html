@@ -23,14 +23,33 @@
   <div id="welcome" class="welcome hidden">
     <div class="welcome-card">
       <div class="brand"><div class="logo-mark"></div><span>olivecord</span></div>
-      <h1>Welcome!</h1>
-      <p class="muted">Pick a display name to get started. No email or password needed.</p>
-      <form id="welcome-form">
-        <label for="welcome-name">Display name</label>
-        <input id="welcome-name" maxlength="32" autocomplete="off" placeholder="e.g. nightowl" required>
-        <button class="btn primary wide" type="submit">Continue</button>
+      <div class="auth-tabs">
+        <button type="button" class="auth-tab active" data-auth="login">Log In</button>
+        <button type="button" class="auth-tab" data-auth="signup">Sign Up</button>
+      </div>
+      <form id="login-form" class="auth-form">
+        <h1>Welcome back!</h1>
+        <p class="muted">We're so excited to see you again.</p>
+        <label for="login-user">Username</label>
+        <input id="login-user" maxlength="20" autocomplete="username" autocapitalize="none" spellcheck="false" required>
+        <label for="login-pass">Password</label>
+        <input id="login-pass" type="password" autocomplete="current-password" required>
+        <p class="form-error hidden" id="login-error"></p>
+        <button class="btn primary wide" type="submit">Log In</button>
       </form>
-      <button id="welcome-import" class="link-btn" type="button">I already have an account key</button>
+      <form id="signup-form" class="auth-form hidden">
+        <h1>Create an account</h1>
+        <p class="muted">Pick a username and password. That's all you need.</p>
+        <label for="signup-user">Username</label>
+        <input id="signup-user" maxlength="20" autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="letters, numbers, _ and ." required>
+        <label for="signup-pass">Password</label>
+        <input id="signup-pass" type="password" autocomplete="new-password" minlength="8" placeholder="at least 8 characters" required>
+        <label for="signup-pass2">Confirm password</label>
+        <input id="signup-pass2" type="password" autocomplete="new-password" minlength="8" required>
+        <p class="form-error hidden" id="signup-error"></p>
+        <button class="btn primary wide" type="submit">Create Account</button>
+      </form>
+      <button id="welcome-import" class="link-btn" type="button">Log in with a recovery key instead</button>
     </div>
   </div>
 
