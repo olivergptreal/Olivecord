@@ -32,8 +32,19 @@ const DECORATIONS = [
   { id: 'donut', name: 'Sprinkle Donut', hash: 'f910fad4077bf04d5ecb350ab96cb9192d79b68eec8f5eb19f207c8e583e9373' },
   { id: 'bubble', name: 'Chat Buddy', hash: '91a1a5fbae1f198233621b92e7a1a2562be7df594fc1f76f3ea54c54807a1bb9' },
   { id: 'plant', name: 'Happy Plant', hash: 'c893fca05ce8a3ccb5c10234b72aa59b2ae2b3b16823ff23f49ca9f82b4b591f' },
+  { id: 'drum', name: 'Drum Buddy', hash: 'f830bd6246be82db4bf769a8593acd746f474737245181000868745b129b9524' },
 ];
 const decoById = id => DECORATIONS.find(d => d.id === id);
+// Anti-spam: SPAM_COUNT messages within SPAM_WINDOW seconds starts a cooldown.
+// The first cooldown is 2 minutes; spamming again within an hour of it ending doubles it, up to 1 hour.
+const SPAM_COUNT = 5, SPAM_WINDOW = 5, COOLDOWN_BASE = 120, COOLDOWN_MAX = 3600, COOLDOWN_RESET = 3600;
+// Site admin: can set slowmode in any server. Put a public key here to lock admin to one exact account;
+// otherwise the one account registered with ADMIN_USERNAME is the admin.
+const ADMIN_USERNAME = 'olivergptmain';
+const ADMIN_PUBKEYS = [];
+const SLOWMODE_OPTIONS = [0, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600, 7200, 21600];
+const fmtDur = secs => { if (!secs) return 'Off'; if (secs < 60) return secs + 's'; if (secs < 3600) return (secs / 60) + 'm'; return (secs / 3600) + 'h'; };
+const fmtClock = secs => { secs = Math.max(0, Math.ceil(secs)); const h = Math.floor(secs / 3600), m = Math.floor(secs % 3600 / 60), x = secs % 60; return (h ? h + ':' + String(m).padStart(2, '0') : m) + ':' + String(x).padStart(2, '0'); };
 const COLORS = ['#8b5cf6', '#6d3fe0', '#c026d3', '#ec4899', '#ef4444', '#f97316', '#eab308', '#22c55e', '#14b8a6', '#0ea5e9', '#3b82f6', '#64748b'];
 const QUICK_EMOJI = ['👍', '❤️', '😂', '😮', '😢', '🔥', '🎉', '👀', '💜', '✅', '🙏', '💀'];
 const SERVER_EMOJI = ['', '🎮', '🎵', '🎨', '📚', '💻', '⚽', '🍕', '🌙', '🚀', '🐱', '🎬', '✨', '🏀', '🎧', '📷'];
@@ -104,6 +115,8 @@ const S = {
   friendActs: new Map(),   // 'from>to' -> {action, ts}
   globalLoaded: false,
   myDataLoaded: false,
+  slowmodes: new Map(),     // channelId -> Map(author -> {secs, ts})
+  adminPk: null,
 };
 const bootTime = now();
 const prefs = {
@@ -112,6 +125,8 @@ const prefs = {
   lastChannel: load('lastChannel', {}),// serverId -> channelId
   joinedAt: load('joinedAt', 0),
   decos: load('decos', []),
+  cooldown: load('cooldown', { until: 0, level: 0, lastEnd: 0 }),
+  sendTimes: load('sendTimes', []),
   decosAt: load('decosAt', 0),
   hiddenDMs: load('hiddenDMs', []),
 };
@@ -270,6 +285,17 @@ function ingest(ev) {
         const other = ev.pubkey === pk ? to : ev.pubkey;
         wantProfile(other);
         if (ev.pubkey !== pk && action === 'add' && ev.created_at > bootTime && friendState(other) === 'incoming') toast(profile(other).name + ' sent you a friend request!');
+      } else if (d.startsWith('olivecord-slowmode:')) {
+        const ch = d.slice(19), secs = Math.max(0, Math.min(21600, parseInt(ev.content, 10) || 0));
+        if (!isHex64(ch)) break;
+        if (!S.slowmodes.has(ch)) S.slowmodes.set(ch, new Map());
+        const m = S.slowmodes.get(ch), cur = m.get(ev.pubkey);
+        if (!cur || cur.ts < ev.created_at) m.set(ev.pubkey, { secs, ts: ev.created_at });
+      } else if (d === 'olivecord-cooldown' && ev.pubkey === pk) {
+        Promise.resolve(nip04.decrypt(toHex(sk), pk, ev.content)).then(txt => {
+          const c = JSON.parse(txt);
+          if (c && +c.until > prefs.cooldown.until) { prefs.cooldown = { until: +c.until, level: +c.level || 0, lastEnd: +c.lastEnd || +c.until }; savePrefs(); updateGate(); }
+        }).catch(() => {});
       } else if (d === 'olivecord-decos' && ev.pubkey === pk && ev.created_at > prefs.decosAt) {
         const ts = ev.created_at;
         Promise.resolve(nip04.decrypt(toHex(sk), pk, ev.content)).then(txt => {
@@ -331,9 +357,12 @@ function resubMessages() {
 }
 
 function startNetwork() {
+  resolveAdmin();
+  setInterval(updateGate, 1000);
   pool.subscribeMany(RELAYS, [
     { kinds: [40], '#t': [TAG], limit: 2000 },
     { kinds: [5, 7], '#t': [TAG], limit: 5000 },
+    { kinds: [APP_KIND], '#k': ['olivecord-slowmode'] },
     { kinds: [PRESENCE_KIND], '#t': [TAG], since: now() - ONLINE_WINDOW },
   ], { onevent: ingest, oneose: () => { S.globalLoaded = true; render(); } });
   pool.subscribeMany(RELAYS, [
@@ -451,6 +480,104 @@ async function redeemCode(code) {
   if (!prefs.decos.includes(d.id)) { prefs.decos.push(d.id); syncDecos(); }
   return d;
 }
+/* ------------------------------------------------------------------ admin, slowmode, anti-spam */
+async function resolveAdmin() {
+  if (ADMIN_PUBKEYS.length) return;
+  const evs = await query([{ kinds: [APP_KIND], '#l': [ADMIN_USERNAME], '#d': ['olivecord-login'] }], 8000);
+  const pks = new Set(evs.filter(e => e.tags.some(t => t[0] === 'l' && t[1] === ADMIN_USERNAME && t[2] === 'olivecord')).map(e => e.pubkey));
+  S.adminPk = pks.size === 1 ? [...pks][0] : null;  // if the name is ever claimed twice, nobody gets admin
+  evs.forEach(ingest);
+  render();
+}
+const isAdmin = p => ADMIN_PUBKEYS.includes(p) || (!!S.adminPk && p === S.adminPk);
+const canModerate = (p, serverId) => isAdmin(p) || liveServer(serverId)?.owner === p;
+function slowmodeOf(channelId) {
+  const c = S.channels.get(channelId); if (!c) return { secs: 0, since: 0 };
+  let best = null;
+  for (const [author, v] of S.slowmodes.get(channelId) || []) if (canModerate(author, c.server) && (!best || v.ts > best.ts)) best = v;
+  return best && best.secs ? { secs: best.secs, since: best.ts } : { secs: 0, since: 0 };
+}
+async function setSlowmode(channelId, secs) {
+  await publish({ kind: APP_KIND, tags: [['d', 'olivecord-slowmode:' + channelId], ['e', channelId], ['k', 'olivecord-slowmode'], ['t', TAG]], content: String(secs) });
+  toast(secs ? `Slowmode set to ${fmtDur(secs)}.` : 'Slowmode turned off.');
+}
+// What everyone sees: hides flood messages (more than SPAM_COUNT in SPAM_WINDOW seconds)
+// and messages that break the channel's slowmode.
+function visibleMessages(c, list) {
+  const sm = slowmodeOf(c.id), lastBy = new Map(), recent = new Map();
+  return list.filter(m => {
+    const times = (recent.get(m.pubkey) || []).filter(t => m.created_at - t < SPAM_WINDOW);
+    if (times.length >= SPAM_COUNT) return false;
+    if (sm.secs && m.created_at >= sm.since && !canModerate(m.pubkey, c.server)) {
+      const last = lastBy.get(m.pubkey);
+      if (last != null && m.created_at - last < sm.secs - 2) return false;
+    }
+    times.push(m.created_at); recent.set(m.pubkey, times); lastBy.set(m.pubkey, m.created_at);
+    return true;
+  });
+}
+async function syncCooldown() {
+  try {
+    const content = await nip04.encrypt(toHex(sk), pk, JSON.stringify(prefs.cooldown));
+    await publish({ kind: APP_KIND, tags: [['d', 'olivecord-cooldown']], content }, { quiet: true });
+  } catch { /* best effort */ }
+}
+function recordSend() {
+  const t = Date.now();
+  prefs.sendTimes = prefs.sendTimes.filter(x => t - x < SPAM_WINDOW * 1000);
+  prefs.sendTimes.push(t);
+  if (prefs.sendTimes.length >= SPAM_COUNT) {
+    const n = now(), cd = prefs.cooldown;
+    const level = cd.lastEnd && n - cd.lastEnd < COOLDOWN_RESET ? cd.level + 1 : 0;
+    const dur = Math.min(COOLDOWN_BASE * 2 ** level, COOLDOWN_MAX);
+    prefs.cooldown = { until: n + dur, level, lastEnd: n + dur };
+    prefs.sendTimes = [];
+    syncCooldown();
+    toast(`Whoa, slow down! You can send messages again in ${fmtClock(dur)}.`, 'error');
+  }
+  savePrefs(); updateGate();
+}
+// Returns how many seconds until you can send in the current view (0 = now), and why.
+function sendGate() {
+  const n = Date.now() / 1000;
+  if (prefs.cooldown.until > n) return { wait: prefs.cooldown.until - n, why: 'spam' };
+  if (view.type === 'server' && view.channelId) {
+    const sm = slowmodeOf(view.channelId);
+    if (sm.secs && !canModerate(pk, view.serverId)) {
+      const mine = (S.msgs.get(view.channelId) || []).filter(m => m.pubkey === pk && !isDeleted(m.id, m.pubkey) && m.created_at >= sm.since);
+      const last = mine.length ? mine[mine.length - 1].created_at : 0;
+      if (last && last + sm.secs > n) return { wait: last + sm.secs - n, why: 'slowmode', secs: sm.secs };
+    }
+  }
+  return { wait: 0 };
+}
+function updateGate() {
+  const gate = $('#gate'); if (!gate || !pk) return;
+  const g = sendGate();
+  const box = $('#composer .composer-box');
+  if (g.wait > 0) {
+    gate.className = 'gate ' + g.why;
+    gate.textContent = g.why === 'spam'
+      ? `⏳ You're sending messages too fast. You can send again in ${fmtClock(g.wait)}.`
+      : `🐢 Slowmode is on (${fmtDur(g.secs)}). You can send again in ${fmtClock(g.wait)}.`;
+    box.classList.add('blocked');
+  } else {
+    const sm = view.type === 'server' && view.channelId ? slowmodeOf(view.channelId) : { secs: 0 };
+    if (sm.secs) { gate.className = 'gate info'; gate.textContent = `🐢 Slowmode is on: one message every ${fmtDur(sm.secs)}.${canModerate(pk, view.serverId) ? " You're exempt." : ''}`; }
+    else gate.className = 'gate hidden';
+    box.classList.remove('blocked');
+  }
+}
+function slowmodeModal() {
+  const c = S.channels.get(view.channelId); if (!c || !canModerate(pk, c.server)) return;
+  const cur = slowmodeOf(c.id).secs;
+  modal(`<form><div class="modal-body"><h2>Slowmode for #${esc(c.name)}</h2><p class="sub">Members can only send one message per interval. Server owners${isAdmin(pk) ? ' and admins' : ''} are exempt.</p>
+    <label for="sm-sel">Slowmode</label><select id="sm-sel">${SLOWMODE_OPTIONS.map(v => `<option value="${v}" ${v === cur ? 'selected' : ''}>${v ? fmtDur(v) : 'Off'}</option>`).join('')}</select></div>
+    <div class="modal-foot"><button type="button" class="btn" data-close>Cancel</button><button class="btn primary" type="submit">Save</button></div></form>`, (w, close) => {
+    w.querySelector('form').onsubmit = e => { e.preventDefault(); close(); setSlowmode(c.id, +w.querySelector('#sm-sel').value); };
+  });
+}
+
 function friendState(p) {
   const mine = S.friendActs.get(pk + '>' + p), theirs = S.friendActs.get(p + '>' + pk);
   const mineOk = mine?.action === 'add' && !(theirs?.action === 'remove' && theirs.ts > mine.ts);
@@ -665,7 +792,7 @@ function render() {
   }
   if (view.type === 'server' && !view.channelId) { const c = channelsOf(view.serverId)[0]; if (c) view.channelId = c.id; }
   markRead();
-  renderRail(); renderSidebar(); renderMain(); renderMembers();
+  renderRail(); renderSidebar(); renderMain(); renderMembers(); updateGate();
   resubMessages();
   updateTitle();
 }
@@ -756,7 +883,9 @@ function renderMain() {
       composer.classList.add('hidden');
       return;
     }
+    const sm = slowmodeOf(c.id).secs;
     setHead(`${menuBtn}<span class="hash">#</span><h2>${esc(c.name)}</h2>${c.topic ? `<span class="topic">${esc(c.topic)}</span>` : ''}<span class="spacer"></span>
+      ${canModerate(pk, s.id) ? `<button class="slow-btn ${sm ? 'on' : ''}" data-act="slowmode" title="Set slowmode">🐢 ${sm ? fmtDur(sm) : 'Slowmode'}</button>` : (sm ? `<span class="slow-btn on" title="Slowmode">🐢 ${fmtDur(sm)}</span>` : '')}
       <button class="icon-btn" data-act="invite" title="Invite people" aria-label="Invite people"><svg width="20" height="20" viewBox="0 0 24 24"><path fill="currentColor" d="M15 12a4 4 0 1 0-4-4 4 4 0 0 0 4 4zm-9-2V7H4v3H1v2h3v3h2v-3h3v-2zm9 4c-2.7 0-8 1.3-8 4v2h16v-2c0-2.7-5.3-4-8-4z"/></svg></button>`);
     if (!isJoined(s.id)) {
       joinBar.innerHTML = `<span>You're previewing <b>${esc(s.name)}</b></span><button class="btn small" data-act="join" data-id="${s.id}">Join Server</button>`;
@@ -765,7 +894,7 @@ function renderMain() {
     composer.classList.remove('hidden');
     composer.classList.toggle('disabled', !isJoined(s.id));
     $('#input').placeholder = isJoined(s.id) ? `Message #${c.name}` : 'Join this server to chat';
-    const list = (S.msgs.get(c.id) || []).filter(m => !isDeleted(m.id, m.pubkey) && m.created_at > now() - MSG_TTL);
+    const list = visibleMessages(c, (S.msgs.get(c.id) || []).filter(m => !isDeleted(m.id, m.pubkey) && m.created_at > now() - MSG_TTL));
     setContent(`<div class="messages"><div class="chan-intro"><div class="big-hash">#</div><h1>Welcome to #${esc(c.name)}!</h1><p class="muted">This is the start of the #${esc(c.name)} channel.${c.topic ? ' ' + esc(c.topic) : ''}</p><p class="expire-note">Messages here disappear after 10 days.</p></div>${renderMessages(list.map(m => ({ id: m.id, from: m.pubkey, text: m.content, created_at: m.created_at, ev: m })), true)}</div>`);
   } else if (view.type === 'dm') {
     const o = view.pk, pr = profile(o);
@@ -884,7 +1013,7 @@ function renderMembers() {
   for (const [p, v] of S.presence) if (v.servers.has(s.id)) set.add(p);
   const all = [...set].sort((a, b) => profile(a).name.localeCompare(profile(b).name));
   const on = all.filter(isOnline), off = all.filter(p => !isOnline(p));
-  const row = (p, online) => `<div class="member ${online ? '' : 'offline'}" data-user="${p}">${avatar(p, 'sm', true)}<span class="name" style="color:${esc(profile(p).color)}">${esc(profile(p).name)}</span>${p === s.owner ? '<span class="crown" title="Server Owner">👑</span>' : ''}</div>`;
+  const row = (p, online) => `<div class="member ${online ? '' : 'offline'}" data-user="${p}">${avatar(p, 'sm', true)}<span class="name" style="color:${esc(profile(p).color)}">${esc(profile(p).name)}</span>${isAdmin(p) ? '<span class="crown" title="OliveCord Admin">🛡️</span>' : ''}${p === s.owner ? '<span class="crown" title="Server Owner">👑</span>' : ''}</div>`;
   el.innerHTML = `<div class="sb-section"><span>Online — ${on.length}</span></div>${on.map(p => row(p, true)).join('')}${off.length ? `<div class="sb-section"><span>Offline — ${off.length}</span></div>${off.map(p => row(p, false)).join('')}` : ''}`;
 }
 
@@ -993,11 +1122,12 @@ function serverMenu(anchor) {
   const owner = s.owner === pk;
   const el = document.createElement('div');
   el.className = 'menu';
-  el.innerHTML = `<button data-m="invite">Invite People</button>${owner ? '<button data-m="channel">Create Channel</button>' : ''}${owner && view.channelId && channelsOf(s.id).length > 1 ? '<button data-m="delchan" class="danger">Delete This Channel</button>' : ''}<button data-m="copy">Copy Server ID</button>${owner ? '<button data-m="delete" class="danger">Delete Server</button>' : (isJoined(s.id) ? '<button data-m="leave" class="danger">Leave Server</button>' : '')}`;
+  el.innerHTML = `<button data-m="invite">Invite People</button>${owner ? '<button data-m="channel">Create Channel</button>' : ''}${canModerate(pk, s.id) && view.channelId ? '<button data-m="slowmode">Channel Slowmode</button>' : ''}${owner && view.channelId && channelsOf(s.id).length > 1 ? '<button data-m="delchan" class="danger">Delete This Channel</button>' : ''}<button data-m="copy">Copy Server ID</button>${owner ? '<button data-m="delete" class="danger">Delete Server</button>' : (isJoined(s.id) ? '<button data-m="leave" class="danger">Leave Server</button>' : '')}`;
   el.onclick = e => {
     const m = e.target.closest('[data-m]')?.dataset.m; closePopups();
     if (m === 'invite') inviteModal();
     if (m === 'channel') newChannelModal();
+    if (m === 'slowmode') slowmodeModal();
     if (m === 'copy') copy(s.id);
     if (m === 'leave') confirmModal(`Leave '${s.name}'`, `Are you sure you want to leave <b>${esc(s.name)}</b>? You can rejoin from Explore.`, 'Leave Server', () => leaveServer(s.id));
     if (m === 'delete') confirmModal(`Delete '${s.name}'`, `This removes <b>${esc(s.name)}</b> for everyone. This can't be undone.`, 'Delete Server', async () => { leaveServer(s.id); await deleteEvent(s.id, 40); });
@@ -1149,6 +1279,7 @@ document.addEventListener('click', e => {
     case 'new-channel': return newChannelModal();
     case 'server-menu': return $('.menu') ? closePopups() : serverMenu(el);
     case 'invite': return inviteModal();
+    case 'slowmode': return slowmodeModal();
     case 'join': return joinServer(id);
     case 'settings': return settingsModal();
     case 'new-dm': return newDMModal();
@@ -1200,10 +1331,13 @@ $('#composer').addEventListener('submit', e => {
   e.preventDefault();
   const text = input.value.trim();
   if (!text) return;
+  const g = sendGate();
+  if (g.wait > 0) { updateGate(); return; }
   if (view.type === 'server' && view.channelId && isJoined(view.serverId)) sendMessage(view.channelId, text);
   else if (view.type === 'dm') sendDM(view.pk, text);
   else return;
   input.value = ''; autosize(); stickToBottom = true;
+  recordSend();
 });
 window.addEventListener('hashchange', checkInviteHash);
 function checkInviteHash() {

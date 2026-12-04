@@ -283,3 +283,14 @@ input[type=password] { width: 100%; background: var(--bg-rail); border: 1px soli
 .deco-opt .lock { position: absolute; font-size: 16px; }
 .deco-opt .none { font-size: 12px; font-weight: 700; color: var(--muted); }
 .modal .avatar.lg { width: 96px; height: 96px; font-size: 38px; }
+
+/* Slowmode + anti-spam */
+.gate { font-size: 13px; font-weight: 600; padding: 7px 12px; border-radius: 8px 8px 0 0; margin: 0 6px; }
+.gate.spam { background: rgba(237,79,107,.18); color: #ffb3c1; }
+.gate.slowmode { background: rgba(242,193,78,.15); color: #f6d98a; }
+.gate.info { background: transparent; color: var(--muted); padding: 4px 6px; }
+.composer-box.blocked { opacity: .55; }
+.slow-btn { background: var(--bg-input); border: 0; color: var(--text-2); border-radius: 14px; padding: 4px 10px; font-size: 13px; font-weight: 700; white-space: nowrap; }
+button.slow-btn:hover { background: var(--bg-active); color: var(--text); }
+.slow-btn.on { color: #f6d98a; }
+select { appearance: auto; }

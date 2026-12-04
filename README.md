@@ -21,6 +21,8 @@ It's a plain static site (HTML, CSS, JavaScript) that runs free on **GitHub Page
 - **Disappearing messages:** server messages vanish after **10 days**, and DMs after **20 days**.
 - **Profile pictures:** upload any image in **Settings**. It's cropped to a square and shrunk to 160 px.
 - **Avatar decorations:** pixel frames that go around your avatar, unlocked with codes in **Settings**.
+- **Anti-spam:** sending 5 messages within 5 seconds locks you out for 2 minutes. If you spam again within an hour of that ending, the wait doubles each time (4, 8, 16, 32 minutes), up to 1 hour. The cooldown is saved to your account, so refreshing or switching devices doesn't skip it.
+- **Slowmode:** server owners can set a per-channel slowmode (5 seconds to 6 hours) with the 🐢 button. The site admin (**@olivergptmain**, marked 🛡️) can set it in any server. Owners and the admin don't have to wait.
 - **Members list:** shows who's online and who's offline. The server owner gets a 👑.
 - **DMs:** end-to-end encrypted direct messages.
 - **Unread markers:** shown on servers, channels, DMs and friend requests.
@@ -36,6 +38,10 @@ It's a plain static site (HTML, CSS, JavaScript) that runs free on **GitHub Page
 4. Bump `?v=` on the `app.js` and `style.css` links in `index.html` so browsers load the new files.
 
 Only the hashes go in the code, so your codes stay secret even though the repo is public.
+
+## Site admin
+
+The admin is whichever account is registered as `olivergptmain` (see `ADMIN_USERNAME` in `app.js`). To lock admin powers to one exact account, put that account's public key in `ADMIN_PUBKEYS`.
 
 ## Good to know
 
