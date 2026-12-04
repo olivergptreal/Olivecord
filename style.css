@@ -267,3 +267,19 @@ input[type=password] { width: 100%; background: var(--bg-rail); border: 1px soli
 .round-btn.ok:hover { color: var(--green); }
 .round-btn.no:hover { color: var(--red); }
 .expire-note { font-size: 12px; color: var(--muted); }
+
+/* Profile pictures + decorations */
+.avatar img.pfp { position: absolute; inset: 0; width: 100%; height: 100%; border-radius: 50%; object-fit: cover; }
+.avatar img.deco { position: absolute; width: 152%; height: 152%; left: -26%; top: -26%; max-width: none; pointer-events: none; z-index: 1; }
+.avatar .dot { z-index: 2; }
+.members, .sb-body { padding-left: 12px; }
+.deco-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(64px, 1fr)); gap: 8px; }
+.deco-opt { position: relative; aspect-ratio: 1; border-radius: 10px; border: 2px solid transparent; background: var(--bg-side); padding: 4px; display: grid; place-items: center; }
+.deco-opt img { width: 100%; height: 100%; }
+.deco-opt:hover:not(:disabled) { border-color: var(--line); }
+.deco-opt.sel { border-color: var(--accent); background: rgba(139,92,246,.15); }
+.deco-opt.locked { cursor: default; }
+.deco-opt.locked img { opacity: .3; filter: grayscale(1); }
+.deco-opt .lock { position: absolute; font-size: 16px; }
+.deco-opt .none { font-size: 12px; font-weight: 700; color: var(--muted); }
+.modal .avatar.lg { width: 96px; height: 96px; font-size: 38px; }

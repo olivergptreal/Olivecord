@@ -19,10 +19,23 @@ It's a plain static site (HTML, CSS, JavaScript) that runs free on **GitHub Page
 - **Invites:** share an invite link (`…#invite=<server id>`). Anyone can also find servers in **Explore**.
 - **Chat:** real-time messages with **bold**, *italic*, `code`, ```code blocks```, ~~strikethrough~~ and clickable links. You can react with emoji and delete your own messages.
 - **Disappearing messages:** server messages vanish after **10 days**, and DMs after **20 days**.
+- **Profile pictures:** upload any image in **Settings**. It's cropped to a square and shrunk to 160 px.
+- **Avatar decorations:** pixel frames that go around your avatar, unlocked with codes in **Settings**.
 - **Members list:** shows who's online and who's offline. The server owner gets a 👑.
 - **DMs:** end-to-end encrypted direct messages.
 - **Unread markers:** shown on servers, channels, DMs and friend requests.
 - Works on phones too.
+
+## Adding a new avatar decoration
+
+1. Add a 256×256 transparent PNG to `decorations/`, for example `decorations/star.png`. The ring should take up the middle ~77% of the image.
+2. Pick a code, for example `STAR-ABCDE`, and get its hash. Codes aren't case-sensitive, so hash the UPPERCASE version:
+   `printf 'STAR-ABCDE' | sha256sum`
+3. Add a line to the `DECORATIONS` list near the top of `app.js`:
+   `{ id: 'star', name: 'Shooting Star', hash: '<the hash>' },`
+4. Bump `?v=` on the `app.js` and `style.css` links in `index.html` so browsers load the new files.
+
+Only the hashes go in the code, so your codes stay secret even though the repo is public.
 
 ## Good to know
 

@@ -19,6 +19,21 @@ const APP_KIND = 30078;           // replaceable app data: logins, friends, join
 const MSG_TTL = 10 * 86400;       // server messages disappear after 10 days
 const DM_TTL = 20 * 86400;        // DMs disappear after 20 days
 const USERNAME_RE = /^[a-z0-9_.]{3,20}$/;
+const PFP_RE = /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/;
+// Avatar decorations unlock with a code. Only a SHA-256 hash of each code is stored here.
+const DECORATIONS = [
+  { id: 'robot', name: 'Beep Boop Bot', hash: 'cd9b04224342fbfbd45e89697162c5d601fcf1c84b4fe71cd4a02c408709a964' },
+  { id: 'banana', name: 'Chill Banana', hash: '6c42e43406fedc95c691c4fe404298f4e3b5c005b56c422889d2b144b665d30e' },
+  { id: 'cat', name: 'Cool Cat', hash: 'b4de4f20a7f8c7a81859b5ab86832db0127ed69b998d29e28386ce0abbf276ec' },
+  { id: 'disco', name: 'Disco Ball', hash: 'b5283eb08f94e3cc312e3a68612feeff6b95f1b4f170208602b53eafd3b1b067' },
+  { id: 'crane', name: 'Paper Crane', hash: '4e0a37bcc82d1c8889d7f623698481c07589f074f4fcddb9b5d6f7aa67b18ef6' },
+  { id: 'snail', name: 'Snail Mail', hash: '8702c9e91df9836fe4d0004acadc4dfb24ff7cc5561454011d03234f27685919' },
+  { id: 'cassette', name: 'Mixtape', hash: '157bd13ced2150660b592118dc5e2618d645d0408bc7dc6999b0f07e34a965ee' },
+  { id: 'donut', name: 'Sprinkle Donut', hash: 'f910fad4077bf04d5ecb350ab96cb9192d79b68eec8f5eb19f207c8e583e9373' },
+  { id: 'bubble', name: 'Chat Buddy', hash: '91a1a5fbae1f198233621b92e7a1a2562be7df594fc1f76f3ea54c54807a1bb9' },
+  { id: 'plant', name: 'Happy Plant', hash: 'c893fca05ce8a3ccb5c10234b72aa59b2ae2b3b16823ff23f49ca9f82b4b591f' },
+];
+const decoById = id => DECORATIONS.find(d => d.id === id);
 const COLORS = ['#8b5cf6', '#6d3fe0', '#c026d3', '#ec4899', '#ef4444', '#f97316', '#eab308', '#22c55e', '#14b8a6', '#0ea5e9', '#3b82f6', '#64748b'];
 const QUICK_EMOJI = ['👍', '❤️', '😂', '😮', '😢', '🔥', '🎉', '👀', '💜', '✅', '🙏', '💀'];
 const SERVER_EMOJI = ['', '🎮', '🎵', '🎨', '📚', '💻', '⚽', '🍕', '🌙', '🚀', '🐱', '🎬', '✨', '🏀', '🎧', '📷'];
@@ -96,6 +111,8 @@ const prefs = {
   lastRead: load('lastRead', {}),      // channelId|dm:pk -> ts
   lastChannel: load('lastChannel', {}),// serverId -> channelId
   joinedAt: load('joinedAt', 0),
+  decos: load('decos', []),
+  decosAt: load('decosAt', 0),
   hiddenDMs: load('hiddenDMs', []),
 };
 let view = load('view', { type: 'home', tab: 'friends' });
@@ -115,13 +132,17 @@ function profile(p) {
   const pr = S.profiles.get(p);
   if (!pr) wantProfile(p);
   const username = S.usernames.get(p)?.name || '';
-  return { name: pr?.name || username || 'user-' + p.slice(0, 6), username, color: pr?.color || hashColor(p), about: pr?.about || '' };
+  return { name: pr?.name || username || 'user-' + p.slice(0, 6), username, color: pr?.color || hashColor(p), about: pr?.about || '', pfp: pr?.pfp || '', deco: pr?.deco || '' };
 }
 const tagOf = p => { const u = S.usernames.get(p)?.name; return u ? '@' + u : '#' + p.slice(0, 4); };
 const isOnline = p => p === pk || (S.presence.get(p)?.ts || 0) > now() - ONLINE_WINDOW;
+function avatarHTML(pr, cls = '', extra = '') {
+  const face = pr.pfp ? `<img class="pfp" src="${pr.pfp}" alt="">` : esc([...pr.name][0] || '?');
+  const deco = pr.deco ? `<img class="deco" src="decorations/${pr.deco}.png" alt="">` : '';
+  return `<div class="avatar ${cls}" style="background:${esc(pr.color)}" ${extra}>${face}${deco}`;
+}
 function avatar(p, cls = '', dot = false) {
-  const pr = profile(p);
-  return `<div class="avatar ${cls}" style="background:${esc(pr.color)}" data-user="${p}">${esc([...pr.name][0] || '?')}${dot ? `<span class="dot ${isOnline(p) ? 'on' : ''}"></span>` : ''}</div>`;
+  return `${avatarHTML(profile(p), cls, `data-user="${p}"`)}${dot ? `<span class="dot ${isOnline(p) ? 'on' : ''}"></span>` : ''}</div>`;
 }
 function serverIcon(s, cls = 'server-icon') {
   const bg = hashColor(s.id);
@@ -171,7 +192,9 @@ function ingest(ev) {
       if (cur && cur.ts >= ev.created_at) break;
       let c; try { c = JSON.parse(ev.content); } catch { break; }
       const color = /^#[0-9a-f]{6}$/i.test(c.olivecord_color || '') ? c.olivecord_color : null;
-      S.profiles.set(ev.pubkey, { name: clip(c.display_name || c.name, 32), about: clip(c.about, 190), color, ts: ev.created_at });
+      const pfp = typeof c.olivecord_pfp === 'string' && c.olivecord_pfp.length < 80000 && PFP_RE.test(c.olivecord_pfp) ? c.olivecord_pfp : '';
+      const deco = decoById(c.olivecord_deco) ? c.olivecord_deco : '';
+      S.profiles.set(ev.pubkey, { name: clip(c.display_name || c.name, 32), about: clip(c.about, 190), color, pfp, deco, ts: ev.created_at });
       break;
     }
     case 40: {
@@ -247,6 +270,15 @@ function ingest(ev) {
         const other = ev.pubkey === pk ? to : ev.pubkey;
         wantProfile(other);
         if (ev.pubkey !== pk && action === 'add' && ev.created_at > bootTime && friendState(other) === 'incoming') toast(profile(other).name + ' sent you a friend request!');
+      } else if (d === 'olivecord-decos' && ev.pubkey === pk && ev.created_at > prefs.decosAt) {
+        const ts = ev.created_at;
+        Promise.resolve(nip04.decrypt(toHex(sk), pk, ev.content)).then(txt => {
+          if (ts <= prefs.decosAt) return;
+          const list = JSON.parse(txt);
+          if (!Array.isArray(list)) return;
+          prefs.decos = [...new Set([...prefs.decos, ...list.filter(decoById)])];
+          prefs.decosAt = ts; savePrefs();
+        }).catch(() => {});
       } else if (d === 'olivecord-joined' && ev.pubkey === pk && ev.created_at > prefs.joinedAt) {
         const ts = ev.created_at;
         Promise.resolve(nip04.decrypt(toHex(sk), pk, ev.content)).then(txt => {
@@ -377,8 +409,47 @@ async function toggleReaction(msg, emoji) {
     await publish({ kind: 7, tags: [['e', msg.id], ['p', msg.pubkey], ['t', TAG], ['expiration', String(Math.max(now(), msg.created_at) + MSG_TTL)]], content: emoji });
   }
 }
-async function saveProfile(name, color, about) {
-  await publish({ kind: 0, tags: [], content: JSON.stringify({ name, display_name: name, about, olivecord_color: color }) });
+async function saveProfile(changes) {
+  const cur = profile(pk);
+  const next = { name: cur.name, color: cur.color, about: cur.about, pfp: cur.pfp, deco: cur.deco, ...changes };
+  await publish({ kind: 0, tags: [], content: JSON.stringify({ name: next.name, display_name: next.name, about: next.about, olivecord_color: next.color, olivecord_pfp: next.pfp || undefined, olivecord_deco: next.deco || undefined }) });
+}
+
+/* ------------------------------------------------------------------ pfp + decorations */
+function resizeImage(file, size = 160) {
+  return new Promise((resolve, reject) => {
+    if (!file || !file.type.startsWith('image/')) return reject(new Error('not an image'));
+    const url = URL.createObjectURL(file), img = new Image();
+    img.onload = () => {
+      const c = document.createElement('canvas'); c.width = c.height = size;
+      const g = c.getContext('2d'), side = Math.min(img.width, img.height);
+      g.fillStyle = '#251f30'; g.fillRect(0, 0, size, size);
+      g.drawImage(img, (img.width - side) / 2, (img.height - side) / 2, side, side, 0, 0, size, size);
+      URL.revokeObjectURL(url);
+      let out = c.toDataURL('image/webp', 0.82);
+      if (!out.startsWith('data:image/webp')) out = c.toDataURL('image/jpeg', 0.82);
+      resolve(out);
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('bad image')); };
+    img.src = url;
+  });
+}
+async function sha256Hex(text) {
+  return toHex(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text))));
+}
+async function syncDecos() {
+  prefs.decosAt = now(); savePrefs();
+  try {
+    const content = await nip04.encrypt(toHex(sk), pk, JSON.stringify(prefs.decos));
+    await publish({ kind: APP_KIND, tags: [['d', 'olivecord-decos']], content }, { quiet: true });
+  } catch { /* retried on next change */ }
+}
+async function redeemCode(code) {
+  const h = await sha256Hex(code.trim().toUpperCase());
+  const d = DECORATIONS.find(x => x.hash === h);
+  if (!d) return null;
+  if (!prefs.decos.includes(d.id)) { prefs.decos.push(d.id); syncDecos(); }
+  return d;
 }
 function friendState(p) {
   const mine = S.friendActs.get(pk + '>' + p), theirs = S.friendActs.get(p + '>' + pk);
@@ -986,9 +1057,14 @@ function newDMModal() {
 }
 function settingsModal() {
   const pr = profile(pk);
-  let color = pr.color;
+  let color = pr.color, pfp = pr.pfp, deco = pr.deco;
+  const decoGrid = () => `<button type="button" class="deco-opt ${!deco ? 'sel' : ''}" data-deco=""><span class="none">None</span></button>` +
+    DECORATIONS.map(d => { const own = prefs.decos.includes(d.id); return `<button type="button" class="deco-opt ${deco === d.id ? 'sel' : ''} ${own ? '' : 'locked'}" data-deco="${d.id}" title="${esc(d.name)}${own ? '' : ' (locked)'}" ${own ? '' : 'disabled'}><img src="decorations/${d.id}.png" alt="${esc(d.name)}">${own ? '' : '<span class="lock">🔒</span>'}</button>`; }).join('');
   modal(`<form><div class="modal-body"><h2>My Account</h2>
-    <div style="display:flex;justify-content:center" id="prev">${avatar(pk, 'lg')}</div>
+    <div style="display:flex;justify-content:center;padding:14px 0 6px" id="prev"></div>
+    <div style="display:flex;gap:8px;justify-content:center"><button type="button" class="btn small primary" id="up-pfp">Upload Picture</button><button type="button" class="btn small" id="rm-pfp">Remove Picture</button><input type="file" id="pfp-file" accept="image/*" hidden></div>
+    <label>Avatar decoration</label><div class="deco-grid" id="deco-grid"></div>
+    <div class="copy-row"><input id="deco-code" placeholder="Enter a decoration code" autocomplete="off" autocapitalize="characters"><button type="button" class="btn" id="redeem">Redeem</button></div>
     <label for="st-name">Display name</label><input id="st-name" maxlength="32" value="${esc(pr.name)}" required>
     <label for="st-about">About me</label><input id="st-about" maxlength="190" value="${esc(pr.about)}">
     <label>Avatar color</label><div class="swatches">${COLORS.map(c => `<button type="button" class="swatch ${c === color ? 'sel' : ''}" data-c="${c}" style="background:${c}" aria-label="Color ${c}"></button>`).join('')}</div>
@@ -999,7 +1075,29 @@ function settingsModal() {
     <div class="copy-row"><input readonly id="nsec" type="password" value="${nip19.nsecEncode(sk)}"><button type="button" class="btn" id="show">Show</button><button type="button" class="btn" id="cp-sk">Copy</button></div>
     <button type="button" class="link-btn" id="logout" style="color:var(--red);margin-top:4px">Log out</button>
     </div><div class="modal-foot"><button type="button" class="btn" data-close>Cancel</button><button class="btn primary" type="submit">Save</button></div></form>`, (w, close) => {
-    w.querySelector('.swatches').onclick = e => { const b = e.target.closest('[data-c]'); if (!b) return; color = b.dataset.c; w.querySelectorAll('.swatch').forEach(x => x.classList.toggle('sel', x === b)); w.querySelector('#prev .avatar').style.background = color; };
+    const preview = () => { w.querySelector('#prev').innerHTML = avatarHTML({ name: w.querySelector('#st-name').value || pr.name, color, pfp, deco }, 'lg') + '</div>'; w.querySelector('#rm-pfp').disabled = !pfp; };
+    const grid = () => { w.querySelector('#deco-grid').innerHTML = decoGrid(); };
+    preview(); grid();
+    w.querySelector('#st-name').addEventListener('input', preview);
+    w.querySelector('.swatches').onclick = e => { const b = e.target.closest('[data-c]'); if (!b) return; color = b.dataset.c; w.querySelectorAll('.swatch').forEach(x => x.classList.toggle('sel', x === b)); preview(); };
+    w.querySelector('#up-pfp').onclick = () => w.querySelector('#pfp-file').click();
+    w.querySelector('#pfp-file').onchange = async e => {
+      const f = e.target.files[0]; e.target.value = '';
+      if (!f) return;
+      try { pfp = await resizeImage(f); preview(); } catch { toast("That file isn't an image we can use.", 'error'); }
+    };
+    w.querySelector('#rm-pfp').onclick = () => { pfp = ''; preview(); };
+    w.querySelector('#deco-grid').onclick = e => { const b = e.target.closest('[data-deco]'); if (!b || b.disabled) return; deco = b.dataset.deco; grid(); preview(); };
+    const redeem = async () => {
+      const inp = w.querySelector('#deco-code'), code = inp.value.trim();
+      if (!code) return;
+      const d = await redeemCode(code);
+      if (!d) { toast("That code doesn't work.", 'error'); return; }
+      inp.value = ''; deco = d.id; grid(); preview();
+      toast(`Unlocked ${d.name}! Click Save to wear it.`);
+    };
+    w.querySelector('#redeem').onclick = redeem;
+    w.querySelector('#deco-code').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); redeem(); } });
     w.querySelector('#cp-id').onclick = () => copy(S.usernames.get(pk)?.name || npub(pk));
     w.querySelector('#chg-pass').onclick = () => {
       const v = w.querySelector('#st-pass').value;
@@ -1012,7 +1110,7 @@ function settingsModal() {
       for (const k of Object.keys(localStorage)) if (k.startsWith('olivecord:')) localStorage.removeItem(k);
       location.hash = ''; location.reload();
     });
-    w.querySelector('form').onsubmit = e => { e.preventDefault(); close(); saveProfile(clip(w.querySelector('#st-name').value, 32), color, clip(w.querySelector('#st-about').value, 190)); toast('Profile saved!'); };
+    w.querySelector('form').onsubmit = e => { e.preventDefault(); close(); saveProfile({ name: clip(w.querySelector('#st-name').value, 32), color, about: clip(w.querySelector('#st-about').value, 190), pfp, deco }); toast('Profile saved!'); };
   });
 }
 function importKeyModal() {
