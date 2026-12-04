@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>OliveCord</title>
+  <meta name="description" content="OliveCord: chat with friends, make servers and hang out.">
+  <meta name="theme-color" content="#1a1625">
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <!-- Loading -->
+  <div id="boot" class="boot">
+    <div class="logo-mark big"></div>
+    <p>Connecting to OliveCord…</p>
+  </div>
+
+  <!-- Welcome / sign-up -->
+  <div id="welcome" class="welcome hidden">
+    <div class="welcome-card">
+      <div class="brand"><div class="logo-mark"></div><span>olivecord</span></div>
+      <h1>Welcome!</h1>
+      <p class="muted">Pick a display name to get started. No email or password needed.</p>
+      <form id="welcome-form">
+        <label for="welcome-name">Display name</label>
+        <input id="welcome-name" maxlength="32" autocomplete="off" placeholder="e.g. nightowl" required>
+        <button class="btn primary wide" type="submit">Continue</button>
+      </form>
+      <button id="welcome-import" class="link-btn" type="button">I already have an account key</button>
+    </div>
+  </div>
+
+  <!-- App -->
+  <div id="app" class="app hidden">
+    <nav id="rail" class="rail" aria-label="Servers"></nav>
+    <aside id="sidebar" class="sidebar">
+      <header id="sb-head" class="sb-head"></header>
+      <div id="sb-body" class="sb-body"></div>
+      <footer id="userpanel" class="userpanel"></footer>
+    </aside>
+    <main id="main" class="main">
+      <header id="main-head" class="main-head"></header>
+      <div id="join-bar" class="join-bar hidden"></div>
+      <div id="content" class="content"></div>
+      <form id="composer" class="composer">
+        <div class="composer-box">
+          <textarea id="input" rows="1" maxlength="2000" placeholder="Message"></textarea>
+          <button type="submit" class="send" aria-label="Send">
+            <svg viewBox="0 0 24 24" width="20" height="20"><path fill="currentColor" d="M3.4 20.4 21 12 3.4 3.6 3.4 10l12.6 2-12.6 2z"/></svg>
+          </button>
+        </div>
+      </form>
+    </main>
+    <aside id="members" class="members"></aside>
+    <div id="scrim" class="scrim"></div>
+  </div>
+
+  <div id="modal-root"></div>
+  <div id="toasts" class="toasts"></div>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>
