@@ -1,0 +1,16 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>OliveCord user lookup</title>
+<style>body{font:15px system-ui;background:#1d1826;color:#ece8f4;padding:24px}code{word-break:break-all;color:#a78bfa}</style></head>
+<body><h1>OliveCord user lookup</h1><p>Read-only: lists the accounts registered under a username.</p><div id="out">Searching…</div>
+<script type="module">
+import { SimplePool } from 'https://cdn.jsdelivr.net/npm/nostr-tools@2.7.2/+esm';
+const RELAYS = ['wss://relay.damus.io','wss://nos.lol','wss://relay.primal.net','wss://nostr.mom','wss://relay.nostr.net'];
+const u = (new URLSearchParams(location.search).get('u') || 'olivergptmain').toLowerCase();
+const pool = new SimplePool(), found = new Map();
+const show = done => { document.getElementById('out').innerHTML = `<p>Username <b>@${u}</b>: ${found.size} account(s)${done ? '' : ' so far…'}</p>` +
+  [...found.values()].map(e => `<p>pubkey: <code>${e.pubkey}</code><br>registered: ${new Date(e.created_at*1000).toISOString()}</p>`).join(''); };
+pool.subscribeMany(RELAYS, [{ kinds: [30078], '#l': [u], '#d': ['olivecord-login'] }], {
+  onevent: e => { if (e.tags.some(t => t[0]==='l' && t[1]===u && t[2]==='olivecord')) { const c = found.get(e.pubkey); if (!c || c.created_at > e.created_at) found.set(e.pubkey, e); show(false); } },
+  oneose: () => show(true) });
+setTimeout(() => show(true), 8000);
+</script></body></html>
