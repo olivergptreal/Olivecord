@@ -18,6 +18,8 @@ It's a plain static site (HTML, CSS, JavaScript) that runs free on **GitHub Page
 - **Servers:** create a server with a name, icon and description. The owner can add or delete channels and delete the server. Servers you join are saved to your account, so they show up on every device.
 - **Invites:** share an invite link (`…#invite=<server id>`). Anyone can also find servers in **Explore**.
 - **Chat:** real-time messages with **bold**, *italic*, `code`, ```code blocks```, ~~strikethrough~~ and clickable links. You can react with emoji and delete your own messages.
+- **Mentions:** type `@` and pick someone from the list, or type their username (like `@owenai`). They get a highlighted message and a red badge on the server and channel.
+- **Images:** click ⊕ next to the message box, paste an image, or drag one into the chat. Photos are shrunk automatically so they send fast, and clicking one opens it full size. This works in DMs too.
 - **Disappearing messages:** server messages vanish after **10 days**, and DMs after **20 days**.
 - **Profile pictures:** upload any image in **Settings**. It's cropped to a square and shrunk to 160 px.
 - **Avatar decorations:** pixel frames that go around your avatar, unlocked with codes in **Settings**.

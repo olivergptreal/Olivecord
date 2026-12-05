@@ -294,3 +294,38 @@ input[type=password] { width: 100%; background: var(--bg-rail); border: 1px soli
 button.slow-btn:hover { background: var(--bg-active); color: var(--text); }
 .slow-btn.on { color: #f6d98a; }
 select { appearance: auto; }
+
+/* Scrolling fix: keep every column exactly one screen tall so the chat scrolls inside itself */
+.app { grid-template-rows: minmax(0, 1fr); }
+.main, .sidebar, .members { min-height: 0; }
+.content { min-height: 0; overscroll-behavior: contain; }
+.composer textarea { overflow-y: auto; }
+
+/* Mentions */
+.mention { background: rgba(139,92,246,.28); color: #d9ccff; border-radius: 4px; padding: 0 3px; font-weight: 600; cursor: pointer; }
+.mention:hover { background: var(--accent); color: #fff; }
+.mention.me { background: rgba(242,193,78,.3); color: #ffe6a3; }
+.msg.mentioned { background: rgba(242,193,78,.08); box-shadow: inset 2px 0 0 #f2c14e; }
+.msg.mentioned:hover { background: rgba(242,193,78,.12); }
+.rail-badge { position: absolute; right: -4px; bottom: -4px; background: var(--red); color: #fff; font-size: 11px; font-weight: 800; min-width: 18px; height: 18px; border-radius: 9px; display: grid; place-items: center; padding: 0 5px; border: 3px solid var(--bg-rail); box-sizing: content-box; pointer-events: none; }
+.composer { position: relative; }
+.mention-pop { position: absolute; left: 16px; right: 16px; bottom: calc(100% - 14px); background: var(--bg-side); border: 1px solid var(--line); border-radius: 10px; padding: 6px; box-shadow: 0 -8px 24px rgba(0,0,0,.35); z-index: 20; }
+.mention-head { font-size: 11px; font-weight: 800; text-transform: uppercase; color: var(--muted); padding: 4px 8px 6px; }
+.mention-item { display: flex; align-items: center; gap: 10px; width: 100%; background: none; border: 0; padding: 6px 8px; border-radius: 6px; text-align: left; }
+.mention-item span { color: var(--muted); font-size: 13px; }
+.mention-item.sel, .mention-item:hover { background: var(--bg-active); }
+.avatar.xs { width: 24px; height: 24px; font-size: 11px; }
+
+/* Images */
+.attach-btn { background: none; border: 0; color: var(--muted); width: 36px; height: 38px; display: grid; place-items: center; margin-left: -8px; margin-right: 4px; border-radius: 8px; flex: none; }
+.attach-btn:hover { color: var(--text); }
+.attach-preview { background: var(--bg-input); border-radius: 10px 10px 0 0; padding: 12px 14px 4px; border-bottom: 1px solid var(--line); }
+.attach-preview:not(.hidden) + .composer-box { border-radius: 0 0 10px 10px; }
+.attach-chip { position: relative; display: inline-block; background: var(--bg-side); padding: 8px; border-radius: 8px; }
+.attach-chip img { display: block; max-width: 180px; max-height: 140px; border-radius: 4px; }
+.attach-chip button { position: absolute; top: -8px; right: -8px; width: 26px; height: 26px; border-radius: 50%; border: 0; background: var(--red); color: #fff; font-weight: 800; }
+.msg-img { display: block; max-width: min(420px, 100%); max-height: 340px; border-radius: 8px; margin: 6px 0 2px; cursor: zoom-in; background: var(--bg-rail); }
+.img-view { padding: 0; display: grid; place-items: center; }
+.img-view img { display: block; max-width: 92vw; max-height: 86vh; border-radius: 10px; }
+.modal:has(.img-view) { width: auto; max-width: 94vw; background: transparent; box-shadow: none; overflow: visible; }
+.main.dropping::after { content: "Drop an image to send it"; position: absolute; inset: 12px; border: 3px dashed var(--accent); border-radius: 16px; background: rgba(26,18,40,.85); display: grid; place-items: center; font-size: 22px; font-weight: 800; z-index: 30; pointer-events: none; }

@@ -308,6 +308,41 @@ button.slow-btn:hover { background: var(--bg-active); color: var(--text); }
 .slow-btn.on { color: #f6d98a; }
 select { appearance: auto; }
 
+/* Scrolling fix: keep every column exactly one screen tall so the chat scrolls inside itself */
+.app { grid-template-rows: minmax(0, 1fr); }
+.main, .sidebar, .members { min-height: 0; }
+.content { min-height: 0; overscroll-behavior: contain; }
+.composer textarea { overflow-y: auto; }
+
+/* Mentions */
+.mention { background: rgba(139,92,246,.28); color: #d9ccff; border-radius: 4px; padding: 0 3px; font-weight: 600; cursor: pointer; }
+.mention:hover { background: var(--accent); color: #fff; }
+.mention.me { background: rgba(242,193,78,.3); color: #ffe6a3; }
+.msg.mentioned { background: rgba(242,193,78,.08); box-shadow: inset 2px 0 0 #f2c14e; }
+.msg.mentioned:hover { background: rgba(242,193,78,.12); }
+.rail-badge { position: absolute; right: -4px; bottom: -4px; background: var(--red); color: #fff; font-size: 11px; font-weight: 800; min-width: 18px; height: 18px; border-radius: 9px; display: grid; place-items: center; padding: 0 5px; border: 3px solid var(--bg-rail); box-sizing: content-box; pointer-events: none; }
+.composer { position: relative; }
+.mention-pop { position: absolute; left: 16px; right: 16px; bottom: calc(100% - 14px); background: var(--bg-side); border: 1px solid var(--line); border-radius: 10px; padding: 6px; box-shadow: 0 -8px 24px rgba(0,0,0,.35); z-index: 20; }
+.mention-head { font-size: 11px; font-weight: 800; text-transform: uppercase; color: var(--muted); padding: 4px 8px 6px; }
+.mention-item { display: flex; align-items: center; gap: 10px; width: 100%; background: none; border: 0; padding: 6px 8px; border-radius: 6px; text-align: left; }
+.mention-item span { color: var(--muted); font-size: 13px; }
+.mention-item.sel, .mention-item:hover { background: var(--bg-active); }
+.avatar.xs { width: 24px; height: 24px; font-size: 11px; }
+
+/* Images */
+.attach-btn { background: none; border: 0; color: var(--muted); width: 36px; height: 38px; display: grid; place-items: center; margin-left: -8px; margin-right: 4px; border-radius: 8px; flex: none; }
+.attach-btn:hover { color: var(--text); }
+.attach-preview { background: var(--bg-input); border-radius: 10px 10px 0 0; padding: 12px 14px 4px; border-bottom: 1px solid var(--line); }
+.attach-preview:not(.hidden) + .composer-box { border-radius: 0 0 10px 10px; }
+.attach-chip { position: relative; display: inline-block; background: var(--bg-side); padding: 8px; border-radius: 8px; }
+.attach-chip img { display: block; max-width: 180px; max-height: 140px; border-radius: 4px; }
+.attach-chip button { position: absolute; top: -8px; right: -8px; width: 26px; height: 26px; border-radius: 50%; border: 0; background: var(--red); color: #fff; font-weight: 800; }
+.msg-img { display: block; max-width: min(420px, 100%); max-height: 340px; border-radius: 8px; margin: 6px 0 2px; cursor: zoom-in; background: var(--bg-rail); }
+.img-view { padding: 0; display: grid; place-items: center; }
+.img-view img { display: block; max-width: 92vw; max-height: 86vh; border-radius: 10px; }
+.modal:has(.img-view) { width: auto; max-width: 94vw; background: transparent; box-shadow: none; overflow: visible; }
+.main.dropping::after { content: "Drop an image to send it"; position: absolute; inset: 12px; border: 3px dashed var(--accent); border-radius: 16px; background: rgba(26,18,40,.85); display: grid; place-items: center; font-size: 22px; font-weight: 800; z-index: 30; pointer-events: none; }
+
 </style>
 </head>
 <body>
@@ -365,7 +400,11 @@ select { appearance: auto; }
       <div id="content" class="content"></div>
       <form id="composer" class="composer">
         <div id="gate" class="gate hidden"></div>
+        <div id="mention-pop" class="mention-pop hidden"></div>
+        <div id="attach-preview" class="attach-preview hidden"></div>
         <div class="composer-box">
+          <button type="button" class="attach-btn" data-act="attach" title="Upload an image" aria-label="Upload an image"><svg viewBox="0 0 24 24" width="22" height="22"><path fill="currentColor" d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm5 11h-4v4h-2v-4H7v-2h4V7h2v4h4z"/></svg></button>
+          <input type="file" id="attach-file" accept="image/*" hidden>
           <textarea id="input" rows="1" maxlength="2000" placeholder="Message"></textarea>
           <button type="submit" class="send" aria-label="Send">
             <svg viewBox="0 0 24 24" width="20" height="20"><path fill="currentColor" d="M3.4 20.4 21 12 3.4 3.6 3.4 10l12.6 2-12.6 2z"/></svg>
@@ -403,6 +442,8 @@ const APP_KIND = 30078;           // replaceable app data: logins, friends, join
 const MSG_TTL = 10 * 86400;       // server messages disappear after 10 days
 const DM_TTL = 20 * 86400;        // DMs disappear after 20 days
 const USERNAME_RE = /^[a-z0-9_.]{3,20}$/;
+const IMG_RE = /^data:image\/(jpeg|png|webp|gif);base64,[A-Za-z0-9+/=]+$/;
+const MAX_IMG_CHARS = 60000;   // keeps each image small enough for the relays
 const PFP_RE = /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/;
 // Avatar decorations unlock with a code. Only a SHA-256 hash of each code is stored here.
 const DECORATIONS = [
@@ -461,7 +502,17 @@ function fmtText(text) {
   h = h.replace(/(^|[^*\w])\*([^*\n]+)\*(?!\w)/g, '$1<i>$2</i>');
   h = h.replace(/~~([^~\n]+)~~/g, '<s>$1</s>');
   h = h.replace(/(https?:\/\/[^\s<]+[^\s<.,;:!?)\]])/g, '<a href="$1" target="_blank" rel="noopener noreferrer nofollow">$1</a>');
+  h = h.replace(/(^|[^\w/@])@([a-z0-9_.]{3,20})/gi, (all, pre, name) => {
+    let u = name.toLowerCase(), tail = '';
+    while (u.endsWith('.') && !pkByUsername(u)) { u = u.slice(0, -1); tail += '.'; }
+    const p = pkByUsername(u);
+    return p ? `${pre}<span class="mention ${p === pk ? 'me' : ''}" data-user="${p}">@${esc(u)}</span>${tail}` : all;
+  });
   return h;
+}
+function pkByUsername(u) {
+  for (const [p, v] of S.usernames) if (v.name === u) return p;
+  return null;
 }
 function fmtTime(ts) {
   const d = new Date(ts * 1000), t = d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
@@ -615,7 +666,8 @@ function ingest(ev) {
     }
     case 42: {
       const ch = (ev.tags.find(t => t[0] === 'e' && t[3] === 'root') || ev.tags.find(t => t[0] === 'e'))?.[1];
-      if (!ch || !ev.content || ev.created_at < now() - MSG_TTL) break;
+      if (!ch || (!ev.content && !msgImage(ev)) || ev.created_at < now() - MSG_TTL) break;
+      for (const t of ev.tags) if (t[0] === 'p' && isHex64(t[1] || '')) wantProfile(t[1]);
       const list = S.msgs.get(ch) || [];
       list.push(ev);
       if (list.length > 1 && list[list.length - 2].created_at > ev.created_at) list.sort((a, b) => a.created_at - b.created_at);
@@ -626,10 +678,12 @@ function ingest(ev) {
       const other = ev.pubkey === pk ? tagVal(ev, 'p') : ev.pubkey;
       if (!other || !isHex64(other) || ev.created_at < now() - DM_TTL) break;
       if (ev.pubkey !== pk && tagVal(ev, 'p') !== pk) break;
-      const add = text => {
+      const add = (text) => {
         const list = S.dms.get(other) || [];
         if (list.some(m => m.id === ev.id)) return;
-        list.push({ id: ev.id, from: ev.pubkey, text, created_at: ev.created_at });
+        let img = '';
+        if (text.startsWith('OC1:')) { try { const o = JSON.parse(text.slice(4)); text = String(o.t || ''); if (IMG_RE.test(o.img || '') && o.img.length <= MAX_IMG_CHARS * 1.1) img = o.img; } catch { /* plain text */ } }
+        list.push({ id: ev.id, from: ev.pubkey, text, img, created_at: ev.created_at });
         list.sort((a, b) => a.created_at - b.created_at);
         S.dms.set(other, list);
         if (ev.pubkey !== pk && prefs.hiddenDMs.includes(other)) { prefs.hiddenDMs = prefs.hiddenDMs.filter(x => x !== other); savePrefs(); }
@@ -805,13 +859,29 @@ function leaveServer(id) {
 async function deleteEvent(id, kindHint) {
   await publish({ kind: 5, tags: [['e', id], ['t', TAG], ...(kindHint ? [['k', String(kindHint)]] : [])] });
 }
-async function sendMessage(channelId, text) {
-  await publish({ kind: 42, tags: [['e', channelId, RELAYS[0], 'root'], ['t', TAG], ['expiration', String(now() + MSG_TTL)]], content: text });
+function msgImage(ev) {
+  const v = ev.tags.find(t => t[0] === 'oc-img')?.[1];
+  return v && v.length <= MAX_IMG_CHARS * 1.1 && IMG_RE.test(v) ? v : '';
 }
-async function sendDM(other, text) {
-  const content = await nip04.encrypt(toHex(sk), other, text);
+function mentionedPks(text) {
+  const out = new Set();
+  for (const m of text.matchAll(/(?:^|[^\w/@])@([a-z0-9_.]{3,20})/gi)) {
+    let u = m[1].toLowerCase();
+    while (u.endsWith('.') && !pkByUsername(u)) u = u.slice(0, -1);
+    const p = pkByUsername(u); if (p) out.add(p);
+  }
+  return [...out];
+}
+async function sendMessage(channelId, text, img = '') {
+  const tags = [['e', channelId, RELAYS[0], 'root'], ['t', TAG], ['expiration', String(now() + MSG_TTL)], ...mentionedPks(text).map(p => ['p', p])];
+  if (img) tags.push(['oc-img', img]);
+  await publish({ kind: 42, tags, content: text });
+}
+async function sendDM(other, text, img = '') {
+  const plain = img ? 'OC1:' + JSON.stringify({ t: text, img }) : text;
+  const content = await nip04.encrypt(toHex(sk), other, plain);
   const ev = finalizeEvent({ kind: 4, created_at: now(), tags: [['p', other], ['expiration', String(now() + DM_TTL)]], content }, sk);
-  S.dmPlain.set(ev.id, text);
+  S.dmPlain.set(ev.id, plain);
   S.pending.add(ev.id);
   ingest(ev);
   try { await Promise.any(pool.publish(RELAYS, ev)); } catch { toast("Couldn't send. Check your connection.", 'error'); }
@@ -1137,6 +1207,7 @@ function go(v) {
   savePrefs();
   $('#app').classList.remove('nav-open');
   stickToBottom = true;
+  if (pendingImage) { pendingImage = ''; showAttach(); }
   render();
   if (window.matchMedia('(min-width: 761px)').matches) $('#input').focus();
 }
@@ -1153,6 +1224,19 @@ function channelUnread(c) {
   return false;
 }
 const serverUnread = sid => channelsOf(sid).some(channelUnread);
+function mentionsMe(ev) {
+  if (ev.pubkey === pk) return false;
+  if (ev.tags.some(t => t[0] === 'p' && t[1] === pk)) return true;
+  const u = S.usernames.get(pk)?.name;
+  return !!u && new RegExp(`(^|[^\\w/@])@${u.replace(/\./g, '\\.')}(?![a-z0-9_])`, 'i').test(ev.content);
+}
+function channelMentions(c) {
+  const list = S.msgs.get(c.id); if (!list?.length) return 0;
+  const lr = lastReadFor(c.id, c.server); let n = 0;
+  for (let i = list.length - 1; i >= 0 && list[i].created_at > lr; i--) if (!isDeleted(list[i].id, list[i].pubkey) && mentionsMe(list[i])) n++;
+  return n;
+}
+const serverMentions = sid => isJoined(sid) ? channelsOf(sid).reduce((n, c) => n + (c.id === view.channelId && view.type === 'server' ? 0 : channelMentions(c)), 0) : 0;
 function dmUnreadCount(other) {
   const lr = prefs.lastRead['dm:' + other] ?? 0;
   return (S.dms.get(other) || []).filter(m => m.from !== pk && m.created_at > lr).length;
@@ -1167,7 +1251,7 @@ function markRead() {
 }
 
 /* ------------------------------------------------------------------ rendering */
-let renderQueued = false, stickToBottom = true;
+let renderQueued = false, stickToBottom = true, pinnedToBottom = true;
 function scheduleRender() {
   if (renderQueued) return;
   renderQueued = true;
@@ -1188,6 +1272,7 @@ function render() {
 function updateTitle() {
   let n = 0;
   for (const o of S.dms.keys()) n += dmUnreadCount(o);
+  for (const id of joinedIds()) n += serverMentions(id);
   document.title = (n ? `(${n}) ` : '') + 'OliveCord';
 }
 
@@ -1197,7 +1282,7 @@ function renderRail() {
   for (const id of joinedIds()) {
     const s = liveServer(id);
     if (!s) continue;
-    h += `<div class="rail-item ${view.type === 'server' && view.serverId === id ? 'active' : ''} ${serverUnread(id) ? 'unread' : ''}"><button class="rail-btn" data-server="${id}" data-tip="${esc(s.name)}" aria-label="${esc(s.name)}">${serverIcon(s, 'rail')}</button></div>`;
+    h += `<div class="rail-item ${view.type === 'server' && view.serverId === id ? 'active' : ''} ${serverUnread(id) ? 'unread' : ''}"><button class="rail-btn" data-server="${id}" data-tip="${esc(s.name)}" aria-label="${esc(s.name)}">${serverIcon(s, 'rail')}</button>${serverMentions(id) ? `<span class="rail-badge">${serverMentions(id)}</span>` : ''}</div>`;
   }
   h += `<div class="rail-item"><button class="rail-btn green" data-act="new-server" data-tip="Add a Server" aria-label="Add a Server"><svg width="22" height="22" viewBox="0 0 24 24"><path fill="currentColor" d="M13 5h-2v6H5v2h6v6h2v-6h6v-2h-6z"/></svg></button></div>`;
   h += `<div class="rail-item ${view.type === 'explore' ? 'active' : ''}"><button class="rail-btn green" data-go="explore" data-tip="Explore Servers" aria-label="Explore Servers"><svg width="22" height="22" viewBox="0 0 24 24"><path fill="currentColor" fill-rule="evenodd" d="M12 2a10 10 0 1 1 0 20 10 10 0 0 1 0-20zm0 2a8 8 0 1 0 0 16 8 8 0 0 0 0-16zm4.5 3.5-2.6 6.4-6.4 2.6 2.6-6.4zM12 10.8a1.2 1.2 0 1 0 0 2.4 1.2 1.2 0 0 0 0-2.4z"/></svg></button></div>`;
@@ -1219,7 +1304,7 @@ function renderSidebar() {
     const owner = s.owner === pk;
     let h = `<div class="sb-section"><span>Text Channels</span>${owner ? '<button data-act="new-channel" title="Create Channel" aria-label="Create Channel">+</button>' : ''}</div>`;
     for (const c of channelsOf(s.id)) {
-      h += `<button class="chan ${c.id === view.channelId ? 'active' : ''} ${c.id !== view.channelId && isJoined(s.id) && channelUnread(c) ? 'unread' : ''}" data-channel="${c.id}"><span class="hash">#</span><span class="name">${esc(c.name)}</span></button>`;
+      h += `<button class="chan ${c.id === view.channelId ? 'active' : ''} ${c.id !== view.channelId && isJoined(s.id) && channelUnread(c) ? 'unread' : ''}" data-channel="${c.id}"><span class="hash">#</span><span class="name">${esc(c.name)}</span>${c.id !== view.channelId && isJoined(s.id) && channelMentions(c) ? `<span class="badge">${channelMentions(c)}</span>` : ''}</button>`;
     }
     $('#sb-body').innerHTML = h;
   } else {
@@ -1284,7 +1369,7 @@ function renderMain() {
     composer.classList.toggle('disabled', !isJoined(s.id));
     $('#input').placeholder = isJoined(s.id) ? `Message #${c.name}` : 'Join this server to chat';
     const list = visibleMessages(c, (S.msgs.get(c.id) || []).filter(m => !isDeleted(m.id, m.pubkey) && m.created_at > now() - MSG_TTL));
-    setContent(`<div class="messages"><div class="chan-intro"><div class="big-hash">#</div><h1>Welcome to #${esc(c.name)}!</h1><p class="muted">This is the start of the #${esc(c.name)} channel.${c.topic ? ' ' + esc(c.topic) : ''}</p><p class="expire-note">Messages here disappear after 10 days.</p></div>${renderMessages(list.map(m => ({ id: m.id, from: m.pubkey, text: m.content, created_at: m.created_at, ev: m })), true)}</div>`);
+    setContent(`<div class="messages"><div class="chan-intro"><div class="big-hash">#</div><h1>Welcome to #${esc(c.name)}!</h1><p class="muted">This is the start of the #${esc(c.name)} channel.${c.topic ? ' ' + esc(c.topic) : ''}</p><p class="expire-note">Messages here disappear after 10 days.</p></div>${renderMessages(list.map(m => ({ id: m.id, from: m.pubkey, text: m.content, img: msgImage(m), created_at: m.created_at, ev: m, mention: mentionsMe(m) })), true)}</div>`);
   } else if (view.type === 'dm') {
     const o = view.pk, pr = profile(o);
     setHead(`${menuBtn}${avatar(o, 'sm', true)}<h2>${esc(pr.name)}</h2><span class="topic">${tagOf(o)}</span><span class="spacer"></span>
@@ -1304,7 +1389,7 @@ function renderMain() {
     composer.classList.add('hidden');
     return;
   }
-  if (wasAtBottom || stickToBottom) { content.scrollTop = content.scrollHeight; stickToBottom = false; }
+  if (wasAtBottom || stickToBottom) { content.scrollTop = content.scrollHeight; stickToBottom = false; pinnedToBottom = true; }
 }
 
 function renderMessages(list, isChannel) {
@@ -1325,10 +1410,11 @@ function renderMessages(list, isChannel) {
       const chips = [...rmap.entries()].filter(([, u]) => u.size).map(([e, u]) => `<button class="react ${u.has(pk) ? 'mine' : ''}" data-act="toggle-react" data-id="${m.id}" data-emoji="${esc(e)}" title="${esc([...u.keys()].map(x => profile(x).name).join(', '))}">${esc(e)}<b>${u.size}</b></button>`).join('');
       if (chips) reacts = `<div class="reactions">${chips}</div>`;
     }
+    const body = `<div>${m.text ? `<div class="body">${fmtText(m.text)}</div>` : ''}${m.img ? `<img class="msg-img" src="${m.img}" alt="Image" data-act="view-img">` : ''}</div>`;
     if (first) {
-      h += `<div class="msg first ${pending ? 'pending' : ''}" data-mid="${m.id}">${avatar(m.from)}<div><div class="meta"><span class="author" data-user="${m.from}" style="color:${esc(pr.color)}">${esc(pr.name)}</span><span class="time">${fmtTime(m.created_at)}</span></div><div class="body">${fmtText(m.text)}</div></div>${reacts}${actions}</div>`;
+      h += `<div class="msg first ${pending ? 'pending' : ''} ${m.mention ? 'mentioned' : ''}" data-mid="${m.id}">${avatar(m.from)}<div><div class="meta"><span class="author" data-user="${m.from}" style="color:${esc(pr.color)}">${esc(pr.name)}</span><span class="time">${fmtTime(m.created_at)}</span></div>${body}</div>${reacts}${actions}</div>`;
     } else {
-      h += `<div class="msg ${pending ? 'pending' : ''}" data-mid="${m.id}"><div class="side-time">${shortTime(m.created_at)}</div><div class="body">${fmtText(m.text)}</div>${reacts}${actions}</div>`;
+      h += `<div class="msg ${pending ? 'pending' : ''} ${m.mention ? 'mentioned' : ''}" data-mid="${m.id}"><div class="side-time">${shortTime(m.created_at)}</div>${body}${reacts}${actions}</div>`;
     }
     prev = m;
   }
@@ -1669,6 +1755,9 @@ document.addEventListener('click', e => {
     case 'server-menu': return $('.menu') ? closePopups() : serverMenu(el);
     case 'invite': return inviteModal();
     case 'slowmode': return slowmodeModal();
+    case 'view-img': return modal(`<div class="img-view"><img src="${el.getAttribute('src')}" alt="Image"></div>`, null);
+    case 'attach': return $('#attach-file').click();
+    case 'clear-attach': pendingImage = ''; return showAttach();
     case 'join': return joinServer(id);
     case 'settings': return settingsModal();
     case 'new-dm': return newDMModal();
@@ -1713,19 +1802,120 @@ document.addEventListener('keydown', e => {
 const input = $('#input');
 const autosize = () => { input.style.height = 'auto'; input.style.height = Math.min(input.scrollHeight, 200) + 'px'; };
 input.addEventListener('input', autosize);
+/* ---- images in chat */
+let pendingImage = '';
+function readAsDataURL(blob) {
+  return new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = rej; r.readAsDataURL(blob); });
+}
+async function compressForChat(file) {
+  if (!file || !file.type.startsWith('image/')) throw new Error('not an image');
+  if (file.type === 'image/gif' && file.size * 1.37 < MAX_IMG_CHARS) return readAsDataURL(file); // small GIFs stay animated
+  const url = URL.createObjectURL(file);
+  const img = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = url; });
+  URL.revokeObjectURL(url);
+  for (const max of [1024, 800, 640, 512, 400, 320]) {
+    const scale = Math.min(1, max / Math.max(img.width, img.height));
+    const c = document.createElement('canvas');
+    c.width = Math.max(1, Math.round(img.width * scale)); c.height = Math.max(1, Math.round(img.height * scale));
+    const g = c.getContext('2d'); g.fillStyle = '#ffffff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(img, 0, 0, c.width, c.height);
+    for (const q of [0.8, 0.65, 0.5, 0.38]) {
+      let d = c.toDataURL('image/webp', q);
+      if (!d.startsWith('data:image/webp')) d = c.toDataURL('image/jpeg', q);
+      if (d.length <= MAX_IMG_CHARS) return d;
+    }
+  }
+  throw new Error('too big');
+}
+function showAttach() {
+  const el = $('#attach-preview');
+  if (!pendingImage) { el.classList.add('hidden'); el.innerHTML = ''; return; }
+  el.innerHTML = `<div class="attach-chip"><img src="${pendingImage}" alt="Image to send"><button type="button" data-act="clear-attach" aria-label="Remove image">✕</button></div>`;
+  el.classList.remove('hidden');
+}
+async function attachFile(file) {
+  if (view.type !== 'dm' && !(view.type === 'server' && isJoined(view.serverId))) return;
+  try { pendingImage = await compressForChat(file); showAttach(); input.focus(); }
+  catch { toast("That image couldn't be attached.", 'error'); }
+}
+$('#attach-file').addEventListener('change', e => { const f = e.target.files[0]; e.target.value = ''; if (f) attachFile(f); });
+input.addEventListener('paste', e => {
+  const f = [...(e.clipboardData?.files || [])].find(x => x.type.startsWith('image/'));
+  if (f) { e.preventDefault(); attachFile(f); }
+});
+$('#main').addEventListener('dragover', e => { if ([...e.dataTransfer.types].includes('Files')) { e.preventDefault(); $('#main').classList.add('dropping'); } });
+$('#main').addEventListener('dragleave', e => { if (e.target === $('#main') || !$('#main').contains(e.relatedTarget)) $('#main').classList.remove('dropping'); });
+$('#main').addEventListener('drop', e => {
+  $('#main').classList.remove('dropping');
+  const f = [...(e.dataTransfer?.files || [])].find(x => x.type.startsWith('image/'));
+  if (f) { e.preventDefault(); attachFile(f); }
+});
+// keep the view pinned to the newest message while images finish loading
+$('#content').addEventListener('load', e => {
+  if (e.target.tagName === 'IMG' && pinnedToBottom) $('#content').scrollTop = $('#content').scrollHeight;
+}, true);
+$('#content').addEventListener('scroll', () => {
+  const c = $('#content'); pinnedToBottom = c.scrollHeight - c.scrollTop - c.clientHeight < 80;
+});
+
+/* ---- @mention autocomplete */
+let mentionState = null; // {start, items, sel}
+function mentionCandidates() {
+  const set = new Set();
+  if (view.type === 'server') {
+    const s = liveServer(view.serverId);
+    if (s) { set.add(s.owner); for (const c of channelsOf(s.id)) for (const m of S.msgs.get(c.id) || []) set.add(m.pubkey); for (const [p, v] of S.presence) if (v.servers.has(s.id)) set.add(p); }
+  } else if (view.type === 'dm') set.add(view.pk);
+  for (const f of friendsList()) set.add(f);
+  set.delete(pk);
+  return [...set].filter(p => S.usernames.has(p));
+}
+function updateMentionPopup() {
+  const pop = $('#mention-pop');
+  const upto = input.value.slice(0, input.selectionStart);
+  const m = upto.match(/(^|[^\w/@])@([a-z0-9_.]{0,20})$/i);
+  if (!m) { mentionState = null; pop.classList.add('hidden'); return; }
+  const q = m[2].toLowerCase();
+  const items = mentionCandidates()
+    .map(p => ({ p, u: S.usernames.get(p).name, n: profile(p).name }))
+    .filter(x => x.u.startsWith(q) || x.n.toLowerCase().startsWith(q))
+    .sort((a, b) => a.u.localeCompare(b.u)).slice(0, 8);
+  if (!items.length) { mentionState = null; pop.classList.add('hidden'); return; }
+  const sel = mentionState && mentionState.q === q ? Math.min(mentionState.sel, items.length - 1) : 0;
+  mentionState = { start: upto.length - m[2].length - 1, items, sel, q };
+  pop.innerHTML = `<div class="mention-head">Members matching @${esc(q)}</div>` + items.map((x, i) => `<button type="button" class="mention-item ${i === sel ? 'sel' : ''}" data-i="${i}">${avatar(x.p, 'xs')}<b>${esc(x.n)}</b><span>@${esc(x.u)}</span></button>`).join('');
+  pop.classList.remove('hidden');
+}
+function pickMention(i) {
+  const x = mentionState?.items[i]; if (!x) return;
+  const before = input.value.slice(0, mentionState.start), after = input.value.slice(input.selectionStart);
+  input.value = `${before}@${x.u} ${after.replace(/^\s+/, '')}`;
+  const pos = before.length + x.u.length + 2;
+  input.setSelectionRange(pos, pos); input.focus(); autosize();
+  mentionState = null; $('#mention-pop').classList.add('hidden');
+}
+$('#mention-pop').addEventListener('mousedown', e => { const b = e.target.closest('[data-i]'); if (b) { e.preventDefault(); pickMention(+b.dataset.i); } });
+input.addEventListener('input', updateMentionPopup);
+input.addEventListener('click', updateMentionPopup);
+input.addEventListener('blur', () => setTimeout(() => { $('#mention-pop').classList.add('hidden'); mentionState = null; }, 150));
 input.addEventListener('keydown', e => {
+  if (mentionState) {
+    const n = mentionState.items.length;
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); mentionState.sel = (mentionState.sel + (e.key === 'ArrowDown' ? 1 : n - 1)) % n; updateMentionPopup(); return; }
+    if ((e.key === 'Enter' && !e.shiftKey) || e.key === 'Tab') { e.preventDefault(); pickMention(mentionState.sel); return; }
+    if (e.key === 'Escape') { e.preventDefault(); mentionState = null; $('#mention-pop').classList.add('hidden'); return; }
+  }
   if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); $('#composer').requestSubmit(); }
 });
 $('#composer').addEventListener('submit', e => {
   e.preventDefault();
-  const text = input.value.trim();
-  if (!text) return;
+  const text = input.value.trim(), img = pendingImage;
+  if (!text && !img) return;
   const g = sendGate();
   if (g.wait > 0) { updateGate(); return; }
-  if (view.type === 'server' && view.channelId && isJoined(view.serverId)) sendMessage(view.channelId, text);
-  else if (view.type === 'dm') sendDM(view.pk, text);
+  if (view.type === 'server' && view.channelId && isJoined(view.serverId)) sendMessage(view.channelId, text, img);
+  else if (view.type === 'dm') sendDM(view.pk, text, img);
   else return;
-  input.value = ''; autosize(); stickToBottom = true;
+  input.value = ''; autosize(); stickToBottom = true; pendingImage = ''; showAttach();
   recordSend();
 });
 window.addEventListener('hashchange', checkInviteHash);
