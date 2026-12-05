@@ -343,6 +343,59 @@ select { appearance: auto; }
 .modal:has(.img-view) { width: auto; max-width: 94vw; background: transparent; box-shadow: none; overflow: visible; }
 .main.dropping::after { content: "Drop an image to send it"; position: absolute; inset: 12px; border: 3px dashed var(--accent); border-radius: 16px; background: rgba(26,18,40,.85); display: grid; place-items: center; font-size: 22px; font-weight: 800; z-index: 30; pointer-events: none; }
 
+/* Replies */
+.reply-bar { display: flex; align-items: center; justify-content: space-between; background: var(--bg-side); border-radius: 10px 10px 0 0; padding: 8px 14px; font-size: 13.5px; color: var(--text-2); }
+.reply-bar button { background: var(--bg-active); border: 0; border-radius: 50%; width: 22px; height: 22px; font-size: 11px; color: var(--text); }
+.reply-bar:not(.hidden) + .composer-box, .attach-preview:not(.hidden) ~ .composer-box { border-radius: 0 0 10px 10px; }
+.reply-ref { grid-column: 1 / -1; display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); margin: 0 0 4px 20px; cursor: pointer; min-width: 0; position: relative; }
+.reply-ref::before { content: ""; position: absolute; left: -12px; top: 9px; width: 24px; height: 12px; border-left: 2px solid #4a4058; border-top: 2px solid #4a4058; border-top-left-radius: 6px; transform: translateX(-6px); }
+.reply-ref .avatar.xs { width: 16px; height: 16px; font-size: 9px; }
+.reply-ref .avatar.xs img.deco { display: none; }
+.reply-ref b { font-weight: 700; white-space: nowrap; }
+.reply-ref span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-2); }
+.reply-ref:hover span { color: var(--text); }
+.reply-ref.gone { cursor: default; font-style: italic; }
+.msg.flash { animation: flash 1.6s ease-out; }
+@keyframes flash { 0%, 30% { background: rgba(139,92,246,.35); } }
+.mention.everyone { background: rgba(242,193,78,.22); color: #ffe6a3; cursor: default; }
+
+/* Ban polls */
+.poll-card { margin: 14px 16px 4px 70px; background: var(--bg-side); border: 1px solid var(--line); border-left: 4px solid var(--red); border-radius: 10px; padding: 12px 14px; display: grid; gap: 8px; max-width: 560px; }
+.poll-card.passed { border-left-color: #f2c14e; }
+.poll-title { font-weight: 800; }
+.poll-sub { font-size: 13px; color: var(--muted); }
+.poll-bar { height: 8px; background: rgba(237,79,107,.35); border-radius: 4px; overflow: hidden; }
+.poll-bar span { display: block; height: 100%; background: var(--green); }
+.poll-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.poll-row .yes { color: #6ee7a0; } .poll-row .no { color: #ff9aac; }
+.poll-row .btn { margin-left: 0; }
+.poll-row .yes + .no { margin-right: auto; }
+.btn.wide + .btn.wide { margin-top: 0; }
+
+/* Games */
+.modal:has(.game) { width: min(420px, 100%); }
+.game { justify-items: center; }
+.game .sub { font-size: 13.5px; }
+.wd-grid { display: grid; grid-template-columns: repeat(5, 46px); gap: 5px; }
+.wd-cell { width: 46px; height: 46px; border: 2px solid var(--line); border-radius: 6px; display: grid; place-items: center; font-size: 26px; font-weight: 800; }
+.wd-cell.filled { border-color: #6b5f80; }
+.wd-cell.correct, .wd-key.correct { background: #3ba55d; border-color: #3ba55d; color: #fff; }
+.wd-cell.present, .wd-key.present { background: #c9a227; border-color: #c9a227; color: #fff; }
+.wd-cell.absent, .wd-key.absent { background: #3a3346; border-color: #3a3346; color: #b9b1c9; }
+.wd-msg { min-height: 20px; font-weight: 700; color: #ffe6a3; }
+.wd-keys { display: grid; gap: 6px; width: 100%; }
+.wd-row { display: flex; gap: 5px; justify-content: center; }
+.wd-key { flex: 1; max-width: 34px; height: 42px; border: 0; border-radius: 6px; background: #5b5070; font-weight: 800; font-size: 14px; padding: 0; }
+.wd-key.wide { max-width: 58px; font-size: 12px; }
+.wd-result { text-align: center; display: grid; gap: 8px; justify-items: center; margin-top: 4px; }
+.wd-stats { display: flex; gap: 18px; }
+.wd-stats span { display: grid; font-size: 11px; color: var(--muted); }
+.wd-stats b { font-size: 22px; color: var(--text); }
+.fl-canvas { width: 100%; max-width: 360px; border-radius: 12px; touch-action: none; cursor: pointer; display: block; }
+.fl-foot { display: flex; justify-content: space-between; align-items: center; width: 100%; max-width: 360px; color: var(--text-2); }
+
+.modal:has(.game) .modal-body { gap: 8px; padding: 18px; }
+
 </style>
 </head>
 <body>
@@ -402,6 +455,7 @@ select { appearance: auto; }
         <div id="gate" class="gate hidden"></div>
         <div id="mention-pop" class="mention-pop hidden"></div>
         <div id="attach-preview" class="attach-preview hidden"></div>
+        <div id="reply-bar" class="reply-bar hidden"></div>
         <div class="composer-box">
           <button type="button" class="attach-btn" data-act="attach" title="Upload an image" aria-label="Upload an image"><svg viewBox="0 0 24 24" width="22" height="22"><path fill="currentColor" d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm5 11h-4v4h-2v-4H7v-2h4V7h2v4h4z"/></svg></button>
           <input type="file" id="attach-file" accept="image/*" hidden>
@@ -471,7 +525,7 @@ const SPAM_COUNT = 5, SPAM_WINDOW = 5, COOLDOWN_BASE = 120, COOLDOWN_MAX = 3600,
 // Site admin: can set slowmode in any server. Put a public key here to lock admin to one exact account;
 // otherwise the one account registered with ADMIN_USERNAME is the admin.
 const ADMIN_USERNAME = 'olivergptmain';
-const ADMIN_PUBKEYS = [];
+const ADMIN_PUBKEYS = ['3ac11b33aea83f48916dec5daac2c12f88e6b74982d52897f66e608950481002']; // @olivergptmain
 const SLOWMODE_OPTIONS = [0, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600, 7200, 21600];
 const fmtDur = secs => { if (!secs) return 'Off'; if (secs < 60) return secs + 's'; if (secs < 3600) return (secs / 60) + 'm'; return (secs / 3600) + 'h'; };
 const fmtClock = secs => { secs = Math.max(0, Math.ceil(secs)); const h = Math.floor(secs / 3600), m = Math.floor(secs % 3600 / 60), x = secs % 60; return (h ? h + ':' + String(m).padStart(2, '0') : m) + ':' + String(x).padStart(2, '0'); };
@@ -503,6 +557,7 @@ function fmtText(text) {
   h = h.replace(/~~([^~\n]+)~~/g, '<s>$1</s>');
   h = h.replace(/(https?:\/\/[^\s<]+[^\s<.,;:!?)\]])/g, '<a href="$1" target="_blank" rel="noopener noreferrer nofollow">$1</a>');
   h = h.replace(/(^|[^\w/@])@([a-z0-9_.]{3,20})/gi, (all, pre, name) => {
+    if (/^(everyone|here)$/i.test(name)) return `${pre}<span class="mention everyone">@${name.toLowerCase()}</span>`;
     let u = name.toLowerCase(), tail = '';
     while (u.endsWith('.') && !pkByUsername(u)) { u = u.slice(0, -1); tail += '.'; }
     const p = pkByUsername(u);
@@ -562,6 +617,11 @@ const S = {
   globalLoaded: false,
   myDataLoaded: false,
   slowmodes: new Map(),     // channelId -> Map(author -> {secs, ts})
+  mods: new Map(),          // targetId -> Map(author -> {action, ts})   admin deletions
+  bans: new Map(),          // pk -> Map(author -> {action, ts})         site-wide bans
+  sunbans: new Map(),       // 'server:pk' -> Map(author -> ts)          admin lifts a server ban
+  polls: new Map(),         // pollId -> {id, server, channel, target, by, reason, created_at, ms}
+  votes: new Map(),         // pollId -> Map(voter -> {v, ts})
   adminPk: null,
 };
 const bootTime = now();
@@ -581,7 +641,14 @@ const savePrefs = () => { for (const k of Object.keys(prefs)) store(k, prefs[k])
 
 const joinedIds = () => prefs.joined.map(j => j.id);
 const isJoined = id => joinedIds().includes(id);
-const isDeleted = (id, author) => S.deletions.has(id) && S.deletions.get(id) === author;
+const isDeleted = (id, author) => (S.deletions.has(id) && S.deletions.get(id) === author) || isModDeleted(id);
+function latestBy(map, okAuthor) {
+  let best = null;
+  for (const [a, v] of map || []) if (okAuthor(a) && (!best || v.ts > best.ts)) best = v;
+  return best;
+}
+const isModDeleted = id => latestBy(S.mods.get(id), a => isAdmin(a))?.action === 'delete';
+const isBanned = p => !isAdmin(p) && latestBy(S.bans.get(p), a => isAdmin(a))?.action === 'ban';
 const liveServer = id => { const s = S.servers.get(id); return s && !isDeleted(s.id, s.owner) ? s : null; };
 function channelsOf(serverId) {
   const s = liveServer(serverId); if (!s) return [];
@@ -734,6 +801,30 @@ function ingest(ev) {
         const other = ev.pubkey === pk ? to : ev.pubkey;
         wantProfile(other);
         if (ev.pubkey !== pk && action === 'add' && ev.created_at > bootTime && friendState(other) === 'incoming') toast(profile(other).name + ' sent you a friend request!');
+      } else if (d.startsWith('olivecord-mod:') || d.startsWith('olivecord-ban:')) {
+        const isBan = d.startsWith('olivecord-ban:'), target = d.slice(14);
+        if (!isHex64(target)) break;
+        const store = isBan ? S.bans : S.mods;
+        if (!store.has(target)) store.set(target, new Map());
+        const cur = store.get(target).get(ev.pubkey);
+        if (!cur || cur.ts < ev.created_at) store.get(target).set(ev.pubkey, { action: ev.content, ts: ev.created_at });
+      } else if (d.startsWith('olivecord-sunban:')) {
+        const key = d.slice(17);
+        if (!/^[0-9a-f]{64}:[0-9a-f]{64}$/.test(key)) break;
+        if (!S.sunbans.has(key)) S.sunbans.set(key, new Map());
+        const cur = S.sunbans.get(key).get(ev.pubkey);
+        if (!cur || cur.ts < ev.created_at) S.sunbans.get(key).set(ev.pubkey, { ts: ev.created_at });
+      } else if (d.startsWith('olivecord-poll:')) {
+        let c; try { c = JSON.parse(ev.content); } catch { break; }
+        if (!isHex64(c.server || '') || !isHex64(c.channel || '') || !isHex64(c.target || '')) break;
+        S.polls.set(ev.id, { id: ev.id, server: c.server, channel: c.channel, target: c.target, by: ev.pubkey, reason: clip(c.reason, 200), created_at: ev.created_at, ms: msOf(ev) });
+        wantProfile(c.target); wantProfile(ev.pubkey);
+      } else if (d.startsWith('olivecord-vote:')) {
+        const poll = d.slice(15);
+        if (!isHex64(poll) || !['yes', 'no'].includes(ev.content)) break;
+        if (!S.votes.has(poll)) S.votes.set(poll, new Map());
+        const cur = S.votes.get(poll).get(ev.pubkey);
+        if (!cur || cur.ts < ev.created_at) S.votes.get(poll).set(ev.pubkey, { v: ev.content, ts: ev.created_at });
       } else if (d.startsWith('olivecord-slowmode:')) {
         const ch = d.slice(19), secs = Math.max(0, Math.min(21600, parseInt(ev.content, 10) || 0));
         if (!isHex64(ch)) break;
@@ -811,7 +902,7 @@ function startNetwork() {
   pool.subscribeMany(RELAYS, [
     { kinds: [40], '#t': [TAG], limit: 2000 },
     { kinds: [5, 7], '#t': [TAG], limit: 5000 },
-    { kinds: [APP_KIND], '#k': ['olivecord-slowmode'] },
+    { kinds: [APP_KIND], '#k': ['olivecord-slowmode', 'olivecord-mod', 'olivecord-poll', 'olivecord-vote'], limit: 10000 },
     { kinds: [PRESENCE_KIND], '#t': [TAG], since: now() - ONLINE_WINDOW },
   ], { onevent: ingest, oneose: () => { S.globalLoaded = true; render(); } });
   pool.subscribeMany(RELAYS, [
@@ -833,10 +924,11 @@ function ping() {
   if (document.hidden) return;
   publish({ kind: PRESENCE_KIND, tags: [['t', TAG], ...joinedIds().map(id => ['s', id])] }, { quiet: true });
 }
-document.addEventListener('visibilitychange', () => { if (!document.hidden && pk) ping(); });
+document.addEventListener('visibilitychange', () => { if (!pk) return; if (!document.hidden) ping(); render(); });
 
 /* ------------------------------------------------------------------ actions */
 async function createServer(name, icon, about) {
+  if (isBanned(pk)) { toast("You've been banned from OliveCord.", 'error'); return; }
   const ev = await publish({ kind: 40, tags: [['t', TAG], ['oc', 'server']], content: JSON.stringify({ name, icon, about }) });
   const gen = await publish({ kind: 40, tags: [['t', TAG], ['oc', 'channel'], ['s', ev.id]], content: JSON.stringify({ name: 'general', about: 'Say hi!' }) });
   joinServer(ev.id, false);
@@ -878,8 +970,11 @@ function mentionedPks(text) {
   }
   return [...out];
 }
-async function sendMessage(channelId, text, img = '') {
-  const tags = [['e', channelId, RELAYS[0], 'root'], ['t', TAG], ['expiration', String(now() + MSG_TTL)], ...mentionedPks(text).map(p => ['p', p])];
+async function sendMessage(channelId, text, img = '', reply = null) {
+  const pings = new Set(mentionedPks(text));
+  const tags = [['e', channelId, RELAYS[0], 'root'], ['t', TAG], ['expiration', String(now() + MSG_TTL)]];
+  if (reply) { tags.push(['e', reply.id, RELAYS[0], 'reply']); if (reply.from !== pk) pings.add(reply.from); }
+  for (const p of pings) tags.push(['p', p]);
   if (img) tags.push(['oc-img', img]);
   const t = Date.now(); tags.push(['ms', String(t)]);
   await publish({ kind: 42, created_at: Math.floor(t / 1000), tags, content: text });
@@ -958,6 +1053,78 @@ async function resolveAdmin() {
 }
 const isAdmin = p => ADMIN_PUBKEYS.includes(p) || (!!S.adminPk && p === S.adminPk);
 const canModerate = (p, serverId) => isAdmin(p) || liveServer(serverId)?.owner === p;
+async function modEvent(kind, target, action, extraTags = []) {
+  await publish({ kind: APP_KIND, tags: [['d', `olivecord-${kind}:${target}`], ['k', 'olivecord-mod'], ['t', TAG], ...extraTags], content: action });
+}
+const adminDelete = id => modEvent('mod', id, 'delete', [['e', id]]);
+async function adminBan(p, ban) {
+  if (isAdmin(p)) { toast("That account can't be banned.", 'error'); return; }
+  await modEvent('ban', p, ban ? 'ban' : 'unban', [['p', p]]);
+  toast(ban ? `${profile(p).name} is banned from OliveCord.` : `${profile(p).name} is unbanned.`);
+}
+async function adminServerUnban(serverId, p) {
+  await modEvent('sunban', `${serverId}:${p}`, 'unban', [['p', p], ['s', serverId]]);
+  toast(`${profile(p).name} can use this server again.`);
+}
+
+/* ---- ban polls: any member can start one; it passes with at least POLL_MIN_YES yes votes and more yes than no */
+const POLL_HOURS = 24, POLL_MIN_YES = 3;
+function pollResult(poll) {
+  const end = poll.created_at + POLL_HOURS * 3600;
+  let yes = 0, no = 0;
+  for (const [voter, v] of S.votes.get(poll.id) || []) {
+    if (voter === poll.target || isBanned(voter) || v.ts > end) continue;
+    if (v.v === 'yes') yes++; else no++;
+  }
+  const open = now() < end, passed = yes >= POLL_MIN_YES && yes > no;
+  return { yes, no, open, passed, end, mine: S.votes.get(poll.id)?.get(pk)?.v };
+}
+function serverBanStart(p, serverId) {
+  if (isAdmin(p) || liveServer(serverId)?.owner === p) return null;
+  let start = null;
+  for (const poll of S.polls.values()) {
+    if (poll.server !== serverId || poll.target !== p || !pollResult(poll).passed) continue;
+    const lifted = latestBy(S.sunbans.get(`${serverId}:${p}`), a => isAdmin(a));
+    if (lifted && lifted.ts > poll.created_at) continue;
+    if (start === null || poll.created_at < start) start = poll.created_at;
+  }
+  return start;
+}
+const isServerBanned = (p, serverId) => serverBanStart(p, serverId) !== null;
+const openPollFor = (p, serverId) => [...S.polls.values()].find(x => x.server === serverId && x.target === p && pollResult(x).open && !isDeleted(x.id, x.by));
+async function startBanPoll(target, reason) {
+  if (view.type !== 'server' || !view.channelId) return;
+  if (isAdmin(target)) { toast("That account can't be banned.", 'error'); return; }
+  const t = Date.now();
+  const ev = await publish({ kind: APP_KIND, created_at: Math.floor(t / 1000),
+    tags: [['d', 'olivecord-poll:' + toHex(crypto.getRandomValues(new Uint8Array(8)))], ['k', 'olivecord-poll'], ['t', TAG], ['s', view.serverId], ['e', view.channelId], ['p', target], ['ms', String(t)]],
+    content: JSON.stringify({ server: view.serverId, channel: view.channelId, target, reason }) });
+  await vote(ev.id, 'yes');
+}
+async function vote(pollId, v) {
+  await publish({ kind: APP_KIND, tags: [['d', 'olivecord-vote:' + pollId], ['k', 'olivecord-vote'], ['e', pollId], ['t', TAG]], content: v });
+}
+function banPollModal(target) {
+  modal(`<form><div class="modal-body"><h2>Start a ban poll</h2><p class="sub">Should <b>${esc(profile(target).name)}</b> be banned from this server? Members vote for ${POLL_HOURS} hours. It passes with at least ${POLL_MIN_YES} yes votes and more yes than no.</p>
+    <label for="bp-reason">Reason</label><input id="bp-reason" maxlength="200" placeholder="What did they do?" required></div>
+    <div class="modal-foot"><button type="button" class="btn" data-close>Cancel</button><button class="btn danger" type="submit">Start Poll</button></div></form>`, (w, close) => {
+    w.querySelector('form').onsubmit = e => { e.preventDefault(); close(); startBanPoll(target, clip(w.querySelector('#bp-reason').value, 200)); };
+  });
+}
+function renderPoll(poll) {
+  const r = pollResult(poll), t = profile(poll.target), by = profile(poll.by);
+  const canVote = r.open && !r.passed && isJoined(poll.server) && poll.target !== pk && !isBanned(pk) && !isServerBanned(pk, poll.server);
+  const left = Math.max(0, r.end - now()), hrs = Math.floor(left / 3600), mins = Math.floor(left % 3600 / 60);
+  const status = r.passed ? `Poll passed: ${esc(t.name)} was banned from this server.` : r.open ? `Ends in ${hrs ? hrs + 'h ' : ''}${mins}m · needs ${POLL_MIN_YES}+ yes and more yes than no` : (r.passed ? `Poll passed: ${esc(t.name)} was banned from this server.` : 'Poll ended: not enough votes to ban.');
+  const lifted = r.passed && !isServerBanned(poll.target, poll.server);
+  return `<div class="poll-card ${r.passed ? 'passed' : ''}" data-mid="${poll.id}">
+    <div class="poll-title">🔨 Ban poll: should <span class="mention" data-user="${poll.target}">@${esc(t.username || t.name)}</span> be banned from this server?</div>
+    <div class="poll-sub">Started by ${esc(by.name)}${poll.reason ? ` · Reason: ${esc(poll.reason)}` : ''}</div>
+    <div class="poll-bar"><span style="width:${r.yes + r.no ? Math.round(100 * r.yes / (r.yes + r.no)) : 0}%"></span></div>
+    <div class="poll-row"><b class="yes">Yes ${r.yes}</b><b class="no">No ${r.no}</b>
+      ${canVote ? `<button class="btn small ${r.mine === 'yes' ? 'primary' : ''}" data-act="vote" data-id="${poll.id}" data-v="yes">Vote Yes</button><button class="btn small ${r.mine === 'no' ? 'primary' : ''}" data-act="vote" data-id="${poll.id}" data-v="no">Vote No</button>` : ''}</div>
+    <div class="poll-sub">${status}${lifted ? ' (An admin has since lifted this ban.)' : ''}</div></div>`;
+}
 function slowmodeOf(channelId) {
   const c = S.channels.get(channelId); if (!c) return { secs: 0, since: 0 };
   let best = null;
@@ -971,8 +1138,12 @@ async function setSlowmode(channelId, secs) {
 // What everyone sees: hides flood messages (more than SPAM_COUNT in SPAM_WINDOW seconds)
 // and messages that break the channel's slowmode.
 function visibleMessages(c, list) {
-  const sm = slowmodeOf(c.id), lastBy = new Map(), recent = new Map();
+  const sm = slowmodeOf(c.id), lastBy = new Map(), recent = new Map(), banStart = new Map();
   return list.filter(m => {
+    if (isBanned(m.pubkey)) return false;
+    if (!banStart.has(m.pubkey)) banStart.set(m.pubkey, serverBanStart(m.pubkey, c.server));
+    const bs = banStart.get(m.pubkey);
+    if (bs !== null && m.created_at >= bs) return false;
     const times = (recent.get(m.pubkey) || []).filter(t => m.created_at - t < SPAM_WINDOW);
     if (times.length >= SPAM_COUNT) return false;
     if (sm.secs && m.created_at >= sm.since && !canModerate(m.pubkey, c.server)) {
@@ -1007,6 +1178,8 @@ function recordSend() {
 // Returns how many seconds until you can send in the current view (0 = now), and why.
 function sendGate() {
   const n = Date.now() / 1000;
+  if (isBanned(pk)) return { wait: Infinity, why: 'banned', text: "🚫 You've been banned from OliveCord." };
+  if (view.type === 'server' && isServerBanned(pk, view.serverId)) return { wait: Infinity, why: 'banned', text: "🚫 You've been banned from this server." };
   if (prefs.cooldown.until > n) return { wait: prefs.cooldown.until - n, why: 'spam' };
   if (view.type === 'server' && view.channelId) {
     const sm = slowmodeOf(view.channelId);
@@ -1024,9 +1197,10 @@ function updateGate() {
   const box = $('#composer .composer-box');
   if (g.wait > 0) {
     gate.className = 'gate ' + g.why;
-    gate.textContent = g.why === 'spam'
+    gate.textContent = g.why === 'banned' ? g.text : g.why === 'spam'
       ? `⏳ You're sending messages too fast. You can send again in ${fmtClock(g.wait)}.`
       : `🐢 Slowmode is on (${fmtDur(g.secs)}). You can send again in ${fmtClock(g.wait)}.`;
+    if (g.why === 'banned') gate.className = 'gate spam';
     box.classList.add('blocked');
   } else {
     const sm = view.type === 'server' && view.channelId ? slowmodeOf(view.channelId) : { secs: 0 };
@@ -1216,6 +1390,7 @@ function go(v) {
   $('#app').classList.remove('nav-open');
   stickToBottom = true;
   if (pendingImage) { pendingImage = ''; showAttach(); }
+  if (replyTo) { replyTo = null; showReplyBar(); }
   render();
   if (window.matchMedia('(min-width: 761px)').matches) $('#input').focus();
 }
@@ -1235,6 +1410,10 @@ const serverUnread = sid => channelsOf(sid).some(channelUnread);
 function mentionsMe(ev) {
   if (ev.pubkey === pk) return false;
   if (ev.tags.some(t => t[0] === 'p' && t[1] === pk)) return true;
+  if (/(^|[^\w/@])@everyone(?![a-z0-9_])/i.test(ev.content)) {
+    const ch = S.channels.get(ev.tags.find(t => t[0] === 'e' && t[3] === 'root')?.[1]);
+    if (ch && canModerate(ev.pubkey, ch.server)) return true;
+  }
   const u = S.usernames.get(pk)?.name;
   return !!u && new RegExp(`(^|[^\\w/@])@${u.replace(/\./g, '\\.')}(?![a-z0-9_])`, 'i').test(ev.content);
 }
@@ -1244,7 +1423,7 @@ function channelMentions(c) {
   for (let i = list.length - 1; i >= 0 && list[i].created_at > lr; i--) if (!isDeleted(list[i].id, list[i].pubkey) && mentionsMe(list[i])) n++;
   return n;
 }
-const serverMentions = sid => isJoined(sid) ? channelsOf(sid).reduce((n, c) => n + (c.id === view.channelId && view.type === 'server' ? 0 : channelMentions(c)), 0) : 0;
+const serverMentions = sid => isJoined(sid) ? channelsOf(sid).reduce((n, c) => n + (c.id === view.channelId && view.type === 'server' && !document.hidden ? 0 : channelMentions(c)), 0) : 0;
 function dmUnreadCount(other) {
   const lr = prefs.lastRead['dm:' + other] ?? 0;
   return (S.dms.get(other) || []).filter(m => m.from !== pk && m.created_at > lr).length;
@@ -1277,10 +1456,29 @@ function render() {
   resubMessages();
   updateTitle();
 }
+let faviconBase = null, faviconDot = null;
+function setFaviconDot(on) {
+  if (on === faviconDot) return;
+  faviconDot = on;
+  const link = document.querySelector('link[rel=icon]'); if (!link) return;
+  if (!faviconBase) faviconBase = link.getAttribute('href');
+  if (!on) { link.setAttribute('href', faviconBase); link.type = 'image/svg+xml'; return; }
+  const img = new Image();
+  img.onload = () => {
+    if (!faviconDot) return;
+    const c = document.createElement('canvas'); c.width = c.height = 64;
+    const g = c.getContext('2d'); g.drawImage(img, 0, 0, 64, 64);
+    g.beginPath(); g.arc(48, 48, 15, 0, Math.PI * 2); g.fillStyle = '#ed4245'; g.fill();
+    g.lineWidth = 5; g.strokeStyle = '#ffffff'; g.stroke();
+    link.type = 'image/png'; link.setAttribute('href', c.toDataURL('image/png'));
+  };
+  img.src = new URL(faviconBase, location.href).href;
+}
 function updateTitle() {
   let n = 0;
   for (const o of S.dms.keys()) n += dmUnreadCount(o);
   for (const id of joinedIds()) n += serverMentions(id);
+  setFaviconDot(n > 0);
   document.title = (n ? `(${n}) ` : '') + 'OliveCord';
 }
 
@@ -1377,14 +1575,15 @@ function renderMain() {
     composer.classList.toggle('disabled', !isJoined(s.id));
     $('#input').placeholder = isJoined(s.id) ? `Message #${c.name}` : 'Join this server to chat';
     const list = visibleMessages(c, (S.msgs.get(c.id) || []).filter(m => !isDeleted(m.id, m.pubkey) && m.created_at > now() - MSG_TTL));
-    setContent(`<div class="messages"><div class="chan-intro"><div class="big-hash">#</div><h1>Welcome to #${esc(c.name)}!</h1><p class="muted">This is the start of the #${esc(c.name)} channel.${c.topic ? ' ' + esc(c.topic) : ''}</p><p class="expire-note">Messages here disappear after 10 days.</p></div>${renderMessages(list.map(m => ({ id: m.id, from: m.pubkey, text: m.content, img: msgImage(m), created_at: m.created_at, ev: m, mention: mentionsMe(m) })), true)}</div>`);
+    const polls = [...S.polls.values()].filter(x => x.channel === c.id && x.server === s.id && !isDeleted(x.id, x.by) && !isBanned(x.by) && x.created_at > now() - MSG_TTL);
+    setContent(`<div class="messages"><div class="chan-intro"><div class="big-hash">#</div><h1>Welcome to #${esc(c.name)}!</h1><p class="muted">This is the start of the #${esc(c.name)} channel.${c.topic ? ' ' + esc(c.topic) : ''}</p><p class="expire-note">Messages here disappear after 10 days.</p></div>${renderMessages([...list.map(m => ({ id: m.id, from: m.pubkey, text: m.content, img: msgImage(m), created_at: m.created_at, ms: msOf(m), ev: m, mention: mentionsMe(m), reply: m.tags.find(t => t[0] === 'e' && t[3] === 'reply')?.[1] })), ...polls.map(x => ({ id: x.id, poll: x, from: x.by, created_at: x.created_at, ms: x.ms }))].sort(byTime), true)}</div>`);
   } else if (view.type === 'dm') {
     const o = view.pk, pr = profile(o);
     setHead(`${menuBtn}${avatar(o, 'sm', true)}<h2>${esc(pr.name)}</h2><span class="topic">${tagOf(o)}</span><span class="spacer"></span>
       <button class="icon-btn" data-user="${o}" title="Profile" aria-label="Profile"><svg width="20" height="20" viewBox="0 0 24 24"><path fill="currentColor" d="M12 12a4 4 0 1 0-4-4 4 4 0 0 0 4 4zm0 2c-2.7 0-8 1.3-8 4v2h16v-2c0-2.7-5.3-4-8-4z"/></svg></button>`);
     composer.classList.remove('hidden', 'disabled');
     $('#input').placeholder = `Message @${pr.name}`;
-    const list = (S.dms.get(o) || []).filter(m => m.created_at > now() - DM_TTL);
+    const list = (S.dms.get(o) || []).filter(m => m.created_at > now() - DM_TTL && (m.from === pk || !isBanned(m.from)));
     setContent(`<div class="messages"><div class="chan-intro">${avatar(o, 'lg')}<h1 style="margin-top:10px">${esc(pr.name)}</h1><p class="muted">This is the beginning of your direct message history with <b>${esc(pr.name)}</b>. Messages here are encrypted and disappear after 20 days.</p></div>${renderMessages(list, false)}</div>`);
   } else if (view.type === 'explore') {
     setHead(`${menuBtn}<span class="hash">🧭</span><h2>Explore</h2>`);
@@ -1406,11 +1605,13 @@ function renderMessages(list, isChannel) {
     const pr = profile(m.from);
     const newDay = !prev || new Date(prev.created_at * 1000).toDateString() !== new Date(m.created_at * 1000).toDateString();
     if (newDay) h += `<div class="day-sep">${fmtDay(m.created_at)}</div>`;
+    if (m.poll) { h += renderPoll(m.poll); prev = m; continue; }
     const first = true; // every message shows its own name, picture and time
     const pending = S.pending.has(m.id);
     let actions = '';
     if (isChannel && isJoined(view.serverId)) {
-      actions = `<div class="actions"><button data-act="react" data-id="${m.id}" title="Add reaction" aria-label="Add reaction">😊</button>${m.from === pk ? `<button data-act="del-msg" data-id="${m.id}" title="Delete" aria-label="Delete message">🗑️</button>` : ''}</div>`;
+      const canSend = !isBanned(pk) && !isServerBanned(pk, view.serverId);
+      actions = `<div class="actions">${canSend ? `<button data-act="reply" data-id="${m.id}" title="Reply" aria-label="Reply">↩️</button>` : ''}<button data-act="react" data-id="${m.id}" title="Add reaction" aria-label="Add reaction">😊</button>${m.from === pk ? `<button data-act="del-msg" data-id="${m.id}" title="Delete" aria-label="Delete message">🗑️</button>` : (isAdmin(pk) ? `<button data-act="admin-del" data-id="${m.id}" title="Delete (admin)" aria-label="Delete message as admin">🗑️</button>` : '')}</div>`;
     }
     let reacts = '';
     const rmap = isChannel && S.reactions.get(m.id);
@@ -1418,9 +1619,16 @@ function renderMessages(list, isChannel) {
       const chips = [...rmap.entries()].filter(([, u]) => u.size).map(([e, u]) => `<button class="react ${u.has(pk) ? 'mine' : ''}" data-act="toggle-react" data-id="${m.id}" data-emoji="${esc(e)}" title="${esc([...u.keys()].map(x => profile(x).name).join(', '))}">${esc(e)}<b>${u.size}</b></button>`).join('');
       if (chips) reacts = `<div class="reactions">${chips}</div>`;
     }
+    let replyRef = '';
+    if (m.reply) {
+      const orig = (S.msgs.get(view.channelId) || []).find(x => x.id === m.reply);
+      replyRef = orig && !isDeleted(orig.id, orig.pubkey) && !isBanned(orig.pubkey)
+        ? `<div class="reply-ref" data-act="jump" data-id="${orig.id}">${avatar(orig.pubkey, 'xs')}<b style="color:${esc(profile(orig.pubkey).color)}">${esc(profile(orig.pubkey).name)}</b><span>${esc((orig.content || '🖼️ Image').replace(/\s+/g, ' ').slice(0, 90))}</span></div>`
+        : `<div class="reply-ref gone">↩️ <span>Original message was deleted or has expired</span></div>`;
+    }
     const body = `<div>${m.text ? `<div class="body">${fmtText(m.text)}</div>` : ''}${m.img ? `<img class="msg-img" src="${m.img}" alt="Image" data-act="view-img">` : ''}</div>`;
     if (first) {
-      h += `<div class="msg first ${pending ? 'pending' : ''} ${m.mention ? 'mentioned' : ''}" data-mid="${m.id}">${avatar(m.from)}<div><div class="meta"><span class="author" data-user="${m.from}" style="color:${esc(pr.color)}">${esc(pr.name)}</span><span class="time">${fmtTime(m.created_at)}</span></div>${body}</div>${reacts}${actions}</div>`;
+      h += `<div class="msg first ${pending ? 'pending' : ''} ${m.mention ? 'mentioned' : ''} ${m.reply ? 'has-reply' : ''}" data-mid="${m.id}">${replyRef}${avatar(m.from)}<div><div class="meta"><span class="author" data-user="${m.from}" style="color:${esc(pr.color)}">${esc(pr.name)}</span><span class="time">${fmtTime(m.created_at)}</span></div>${body}</div>${reacts}${actions}</div>`;
     } else {
       h += `<div class="msg ${pending ? 'pending' : ''} ${m.mention ? 'mentioned' : ''}" data-mid="${m.id}"><div class="side-time">${shortTime(m.created_at)}</div>${body}${reacts}${actions}</div>`;
     }
@@ -1494,6 +1702,7 @@ function renderMembers() {
   if (isJoined(s.id)) set.add(pk);
   for (const c of channelsOf(s.id)) for (const m of S.msgs.get(c.id) || []) set.add(m.pubkey);
   for (const [p, v] of S.presence) if (v.servers.has(s.id)) set.add(p);
+  for (const p of [...set]) if (isBanned(p) || isServerBanned(p, s.id)) set.delete(p);
   const all = [...set].sort((a, b) => profile(a).name.localeCompare(profile(b).name));
   const on = all.filter(isOnline), off = all.filter(p => !isOnline(p));
   const row = (p, online) => `<div class="member ${online ? '' : 'offline'}" data-user="${p}">${avatar(p, 'sm', true)}<span class="name" style="color:${esc(profile(p).color)}">${esc(profile(p).name)}</span>${isAdmin(p) ? '<span class="crown" title="OliveCord Admin">🛡️</span>' : ''}${p === s.owner ? '<span class="crown" title="Server Owner">👑</span>' : ''}</div>`;
@@ -1605,7 +1814,7 @@ function serverMenu(anchor) {
   const owner = s.owner === pk;
   const el = document.createElement('div');
   el.className = 'menu';
-  el.innerHTML = `<button data-m="invite">Invite People</button>${owner ? '<button data-m="channel">Create Channel</button>' : ''}${canModerate(pk, s.id) && view.channelId ? '<button data-m="slowmode">Channel Slowmode</button>' : ''}${owner && view.channelId && channelsOf(s.id).length > 1 ? '<button data-m="delchan" class="danger">Delete This Channel</button>' : ''}<button data-m="copy">Copy Server ID</button>${owner ? '<button data-m="delete" class="danger">Delete Server</button>' : (isJoined(s.id) ? '<button data-m="leave" class="danger">Leave Server</button>' : '')}`;
+  el.innerHTML = `<button data-m="invite">Invite People</button>${owner ? '<button data-m="channel">Create Channel</button>' : ''}${canModerate(pk, s.id) && view.channelId ? '<button data-m="slowmode">Channel Slowmode</button>' : ''}${owner && view.channelId && channelsOf(s.id).length > 1 ? '<button data-m="delchan" class="danger">Delete This Channel</button>' : ''}<button data-m="copy">Copy Server ID</button>${isJoined(s.id) && !owner ? '<button data-m="leave" class="danger">Leave Server</button>' : ''}${isAdmin(pk) ? '<button data-m="delete" class="danger">Delete Server (admin)</button>' : ''}`;
   el.onclick = e => {
     const m = e.target.closest('[data-m]')?.dataset.m; closePopups();
     if (m === 'invite') inviteModal();
@@ -1613,7 +1822,7 @@ function serverMenu(anchor) {
     if (m === 'slowmode') slowmodeModal();
     if (m === 'copy') copy(s.id);
     if (m === 'leave') confirmModal(`Leave '${s.name}'`, `Are you sure you want to leave <b>${esc(s.name)}</b>? You can rejoin from Explore.`, 'Leave Server', () => leaveServer(s.id));
-    if (m === 'delete') confirmModal(`Delete '${s.name}'`, `This removes <b>${esc(s.name)}</b> for everyone. This can't be undone.`, 'Delete Server', async () => { leaveServer(s.id); await deleteEvent(s.id, 40); });
+    if (m === 'delete') confirmModal(`Delete '${s.name}'`, `This removes <b>${esc(s.name)}</b> for everyone. This can't be undone.`, 'Delete Server', async () => { leaveServer(s.id); await adminDelete(s.id); });
     if (m === 'delchan') { const c = S.channels.get(view.channelId); confirmModal(`Delete #${c.name}`, `Delete <b>#${esc(c.name)}</b> for everyone?`, 'Delete Channel', async () => { await deleteEvent(c.id, 40); go({ type: 'server', serverId: s.id }); }); }
   };
   popupAt(el, anchor);
@@ -1637,7 +1846,8 @@ function profileModal(p) {
   }[st] || '';
   modal(`<div class="modal-body profile-card">${avatar(p, 'lg', true)}<h2 style="margin-top:6px">${esc(pr.name)}</h2><span class="tag">${esc(tagOf(p))} · ${isOnline(p) ? 'Online' : 'Offline'}${st === 'friends' ? ' · Friend' : ''}</span>
     ${pr.about ? `<p style="margin:4px 0;color:var(--text-2)">${esc(pr.about)}</p>` : ''}
-    ${p === pk ? '<button class="btn primary wide" data-a="settings">Edit Profile</button>' : `<div style="display:flex;gap:8px;width:100%;margin-top:8px"><button class="btn primary" style="flex:1" data-a="msg">Message</button>${friendBtn}</div>`}</div>`, (w, close) => {
+    ${p === pk ? '<button class="btn primary wide" data-a="settings">Edit Profile</button>' : `<div style="display:flex;gap:8px;width:100%;margin-top:8px"><button class="btn primary" style="flex:1" data-a="msg">Message</button>${friendBtn}</div>`}
+    ${modButtons(p)}</div>`, (w, close) => {
     w.onclick = e => {
       const a = e.target.closest('[data-a]')?.dataset.a; if (!a) return;
       close();
@@ -1645,8 +1855,25 @@ function profileModal(p) {
       if (a === 'friend') addFriendByPk(p);
       if (a === 'unfriend') setFriend(p, 'remove');
       if (a === 'settings') settingsModal();
+      if (a === 'ban') confirmModal('Ban from OliveCord', `Ban <b>${esc(pr.name)}</b> everywhere? Their messages are hidden and they can't send anything.`, 'Ban', () => adminBan(p, true));
+      if (a === 'unban') adminBan(p, false);
+      if (a === 'sunban') adminServerUnban(view.serverId, p);
+      if (a === 'poll') banPollModal(p);
     };
   });
+}
+function modButtons(p) {
+  if (p === pk || isAdmin(p)) return '';
+  let h = '';
+  const inServer = view.type === 'server' && liveServer(view.serverId);
+  if (inServer && isJoined(view.serverId) && !isBanned(pk) && !isServerBanned(pk, view.serverId) && liveServer(view.serverId).owner !== p && !isServerBanned(p, view.serverId)) {
+    h += openPollFor(p, view.serverId) ? '<p class="muted" style="margin:4px 0 0;font-size:13px">A ban poll for this person is already running.</p>' : '<button class="btn wide" data-a="poll">🔨 Start Ban Poll</button>';
+  }
+  if (isAdmin(pk)) {
+    if (inServer && isServerBanned(p, view.serverId)) h += '<button class="btn wide" data-a="sunban">Unban from This Server</button>';
+    h += isBanned(p) ? '<button class="btn wide" data-a="unban">Unban from OliveCord</button>' : '<button class="btn danger wide" data-a="ban">🛡️ Ban from OliveCord</button>';
+  }
+  return h;
 }
 function newDMModal() {
   const options = [...new Set([...friendsList(), ...S.dms.keys()])];
@@ -1763,6 +1990,18 @@ document.addEventListener('click', e => {
     case 'server-menu': return $('.menu') ? closePopups() : serverMenu(el);
     case 'invite': return inviteModal();
     case 'slowmode': return slowmodeModal();
+    case 'admin-del': return confirmModal('Delete Message', 'Delete this message for everyone? (admin)', 'Delete', () => adminDelete(id));
+    case 'vote': return vote(id, el.dataset.v);
+    case 'reply': {
+      const msg = (S.msgs.get(view.channelId) || []).find(m => m.id === id); if (!msg) return;
+      replyTo = { id: msg.id, from: msg.pubkey }; showReplyBar(); input.focus(); return;
+    }
+    case 'cancel-reply': replyTo = null; return showReplyBar();
+    case 'jump': {
+      const target = document.querySelector(`[data-mid="${id}"]`);
+      if (target) { target.scrollIntoView({ behavior: 'smooth', block: 'center' }); target.classList.remove('flash'); void target.offsetWidth; target.classList.add('flash'); }
+      return;
+    }
     case 'view-img': return modal(`<div class="img-view"><img src="${el.getAttribute('src')}" alt="Image"></div>`, null);
     case 'attach': return $('#attach-file').click();
     case 'clear-attach': pendingImage = ''; return showAttach();
@@ -1865,6 +2104,211 @@ $('#content').addEventListener('scroll', () => {
   const c = $('#content'); pinnedToBottom = c.scrollHeight - c.scrollTop - c.clientHeight < 80;
 });
 
+/* ------------------------------------------------------------------ replies in the composer */
+let replyTo = null; // {id, from}
+function showReplyBar() {
+  const el = $('#reply-bar');
+  if (!replyTo) { el.classList.add('hidden'); el.innerHTML = ''; return; }
+  el.innerHTML = `<span>Replying to <b style="color:${esc(profile(replyTo.from).color)}">${esc(profile(replyTo.from).name)}</b></span><button type="button" data-act="cancel-reply" aria-label="Cancel reply">✕</button>`;
+  el.classList.remove('hidden');
+}
+
+/* ------------------------------------------------------------------ slash commands */
+const COMMANDS = [
+  { cmd: 'wordle', desc: "Play today's Daily Word puzzle", run: () => openDailyWord() },
+  { cmd: 'flappy', desc: 'Play Flappy Shades', run: () => openFlappy() },
+];
+
+/* ------------------------------------------------------------------ Daily Word (/wordle) */
+// A new five-letter word every day at midnight (your local time). Everyone gets the same word on the same day.
+const WORD_LIST = ('apple beach brave bread brick bring brown brush candy chair chalk charm chase cheek chess chief child chill choir cider ' +
+  'clean clear cliff climb clock cloud coach coast cocoa coral couch count cover crane crash cream creek crisp crowd crown ' +
+  'dance daisy dizzy dough dream dress drink drive eagle early earth eight elbow ember empty enjoy equal event extra fable ' +
+  'faith fancy feast fence ferry field fifty flame flash fleet float flock flood floor flour fluid flute focus forge frame ' +
+  'fresh frost fruit funny gamer giant glass globe glove grain grape grass green grill guard guess guest guide happy harsh ' +
+  'heart heavy hedge honey horse hotel house humor ideal igloo image inbox index ivory jelly jewel joint jolly judge juice ' +
+  'kayak knife koala label laser laugh layer lemon level light lilac linen llama lodge lucky lunar lunch magic mango maple ' +
+  'march marsh medal melon mercy metal meter mirth mixer model money month moose motor mouse mouth movie music naval nerve ' +
+  'night noble noise north novel nurse ocean olive onion opera orbit otter oasis paint panda panel paper party pasta patch ' +
+  'peace peach pearl pedal penny piano pilot pinch pixel pizza place plaid plane plant plate plaza plush poems point polar ' +
+  'porch pouch power press pride prism prize proud pulse punch puppy queen quest quick quiet quilt radio rainy ranch raven ' +
+  'reach ready relax rhyme rider ridge river roast robin robot rocky roost rough round royal ruler rusty salad sauce scale ' +
+  'scarf scene scoop scout shade shake shape share shark sheep shelf shell shine shiny shirt shore skate skill skirt sleep ' +
+  'slice slide smile smoke snack snake solar sound space spark spice spoon sport spray squad stack stage stair stamp stand ' +
+  'steam steel stick stone storm story stove sugar sunny super swamp sweet swift table taste teach tempo thumb tiger toast ' +
+  'token torch tower track trail train treat trend tribe truck trunk tulip tutor twist ultra uncle unity urban usual vapor ' +
+  'velvet vivid vocal voice wagon waltz watch water whale wheat wheel whisk witty woman world worry yacht yeast young zebra').split(' ').filter(w => /^[a-z]{5}$/.test(w));
+function dailyNumber() {
+  const d = new Date(), start = new Date(2026, 11, 1);
+  return Math.round((new Date(d.getFullYear(), d.getMonth(), d.getDate()) - start) / 86400000) + 1;
+}
+const dailyWord = n => WORD_LIST[((n * 7919 + 101) % WORD_LIST.length + WORD_LIST.length) % WORD_LIST.length];
+function scoreGuess(guess, answer) {
+  const res = Array(5).fill('absent'), left = {};
+  for (let i = 0; i < 5; i++) { if (guess[i] === answer[i]) res[i] = 'correct'; else left[answer[i]] = (left[answer[i]] || 0) + 1; }
+  for (let i = 0; i < 5; i++) if (res[i] !== 'correct' && left[guess[i]]) { res[i] = 'present'; left[guess[i]]--; }
+  return res;
+}
+function openDailyWord() {
+  const n = dailyNumber(), answer = dailyWord(n), key = 'word:' + n;
+  let guesses = load(key, []), cur = '';
+  const stats = load('wordStats', { played: 0, wins: 0, streak: 0, best: 0, last: 0, dist: [0, 0, 0, 0, 0, 0] });
+  const done = () => guesses.includes(answer) || guesses.length >= 6;
+  modal(`<div class="modal-body game"><h2>Daily Word #${n}</h2><p class="sub">Guess the 5-letter word in 6 tries. 🟩 right spot · 🟨 wrong spot · ⬛ not in the word.</p>
+    <div class="wd-grid" id="wd-grid"></div><div class="wd-msg" id="wd-msg"></div><div class="wd-keys" id="wd-keys"></div><div id="wd-end"></div></div>`, (w, close) => {
+    const grid = w.querySelector('#wd-grid'), keys = w.querySelector('#wd-keys'), msg = w.querySelector('#wd-msg'), end = w.querySelector('#wd-end');
+    const say = t => { msg.textContent = t; clearTimeout(say.t); say.t = setTimeout(() => { msg.textContent = ''; }, 1800); };
+    const draw = () => {
+      let g = '';
+      for (let r = 0; r < 6; r++) {
+        const word = r < guesses.length ? guesses[r] : r === guesses.length ? cur : '';
+        const sc = r < guesses.length ? scoreGuess(guesses[r], answer) : [];
+        for (let c = 0; c < 5; c++) g += `<div class="wd-cell ${sc[c] || (word[c] ? 'filled' : '')}">${esc((word[c] || '').toUpperCase())}</div>`;
+      }
+      grid.innerHTML = g;
+      const best = {};
+      for (const gs of guesses) scoreGuess(gs, answer).forEach((s2, i) => { const L = gs[i]; if (best[L] !== 'correct' && !(best[L] === 'present' && s2 === 'absent')) best[L] = s2; });
+      keys.innerHTML = ['qwertyuiop', 'asdfghjkl', '↵zxcvbnm⌫'].map(row => `<div class="wd-row">${[...row].map(k => `<button type="button" class="wd-key ${best[k] || ''} ${k === '↵' || k === '⌫' ? 'wide' : ''}" data-k="${k}">${k === '↵' ? 'Enter' : k.toUpperCase()}</button>`).join('')}</div>`).join('');
+      if (done()) {
+        const won = guesses.includes(answer), grid2 = guesses.map(gs => scoreGuess(gs, answer).map(x => x === 'correct' ? '🟩' : x === 'present' ? '🟨' : '⬛').join('')).join('\n');
+        const next = new Date(); next.setHours(24, 0, 0, 0); const left = Math.max(0, Math.round((next - Date.now()) / 60000));
+        const canShare = (view.type === 'server' && isJoined(view.serverId)) || view.type === 'dm';
+        end.innerHTML = `<div class="wd-result"><b>${won ? ['Genius!', 'Magnificent!', 'Impressive!', 'Splendid!', 'Great!', 'Phew!'][guesses.length - 1] : `The word was ${answer.toUpperCase()}`}</b>
+          <div class="wd-stats"><span><b>${stats.played}</b>Played</span><span><b>${stats.played ? Math.round(100 * stats.wins / stats.played) : 0}</b>Win %</span><span><b>${stats.streak}</b>Streak</span><span><b>${stats.best}</b>Best</span></div>
+          <p class="muted">Next word in ${Math.floor(left / 60)}h ${left % 60}m</p>${canShare ? '<button type="button" class="btn primary" id="wd-share">Share Result in Chat</button>' : ''}</div>`;
+        const sh = end.querySelector('#wd-share');
+        if (sh) sh.onclick = () => { close(); shareToChat(`Daily Word #${n} ${won ? guesses.length : 'X'}/6\n${grid2}`); };
+      }
+    };
+    const press = k => {
+      if (done()) return;
+      if (k === '⌫' || k === 'Backspace') cur = cur.slice(0, -1);
+      else if (k === '↵' || k === 'Enter') {
+        if (cur.length < 5) return say('Not enough letters');
+        guesses.push(cur); cur = ''; store(key, guesses);
+        if (done()) {
+          const won = guesses.includes(answer);
+          if (stats.last !== n) {
+            stats.played++; stats.last = n;
+            if (won) { stats.wins++; stats.dist[guesses.length - 1]++; stats.streak = stats.lastWin === n - 1 ? stats.streak + 1 : 1; stats.lastWin = n; stats.best = Math.max(stats.best, stats.streak); }
+            else stats.streak = 0;
+            store('wordStats', stats);
+          }
+        }
+      } else if (/^[a-z]$/i.test(k) && cur.length < 5) cur += k.toLowerCase();
+      draw();
+    };
+    keys.onclick = e => { const b = e.target.closest('[data-k]'); if (b) press(b.dataset.k); };
+    const onKey = e => {
+      if (!w.isConnected) { document.removeEventListener('keydown', onKey); return; }
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      if (e.key === 'Enter' || e.key === 'Backspace' || /^[a-z]$/i.test(e.key)) { e.preventDefault(); press(e.key); }
+    };
+    setTimeout(() => document.addEventListener('keydown', onKey), 0); // don't catch the Enter that opened the game
+    draw();
+  });
+}
+async function shareToChat(text) {
+  const g = sendGate();
+  if (g.wait > 0) { toast(g.why === 'banned' ? g.text : 'Wait a moment before sending again.', 'error'); return; }
+  if (view.type === 'server' && view.channelId && isJoined(view.serverId)) await sendMessage(view.channelId, text);
+  else if (view.type === 'dm') await sendDM(view.pk, text);
+  else return;
+  recordSend(); stickToBottom = true;
+}
+
+/* ------------------------------------------------------------------ Flappy Shades (/flappy) */
+function drawShades(g, x, y, angle, flap) {
+  g.save(); g.translate(x, y); g.rotate(angle); g.scale(1.5, 1.5);
+  // temple arms flap like little wings
+  g.strokeStyle = '#2a1f3d'; g.lineWidth = 4; g.lineCap = 'round';
+  g.beginPath(); g.moveTo(-21, -6); g.lineTo(-30, -6 - flap * 10); g.stroke();
+  g.beginPath(); g.moveTo(21, -6); g.lineTo(30, -6 - flap * 10); g.stroke();
+  // frame + lenses
+  g.fillStyle = '#2a1f3d';
+  g.beginPath(); g.roundRect(-22, -11, 20, 17, 6); g.roundRect(2, -11, 20, 17, 6); g.fill();
+  g.fillRect(-4, -8, 8, 4);
+  const lens = g.createLinearGradient(0, -9, 0, 5); lens.addColorStop(0, '#b794ff'); lens.addColorStop(1, '#4b1fb0');
+  g.fillStyle = lens;
+  g.beginPath(); g.roundRect(-19, -8, 14, 11, 4); g.roundRect(5, -8, 14, 11, 4); g.fill();
+  g.fillStyle = 'rgba(255,255,255,.75)';
+  g.fillRect(-16, -6, 4, 2); g.fillRect(8, -6, 4, 2);
+  g.restore();
+}
+function openFlappy() {
+  modal(`<div class="modal-body game"><h2>Flappy Shades</h2><p class="sub">Click, tap or press Space to flap. Don't hit the pipes!</p>
+    <canvas id="fl-canvas" width="360" height="520" class="fl-canvas"></canvas>
+    <div class="fl-foot"><span>Best: <b id="fl-best">${load('flappyBest', 0)}</b></span><button type="button" class="btn small primary hidden" id="fl-share">Share Score</button></div></div>`, (w, close) => {
+    const cv = w.querySelector('#fl-canvas'), g = cv.getContext('2d'), W = cv.width, H = cv.height;
+    const GRAV = 0.42, FLAP = -7.2, GAP = 150, SPEED = 2.6, PIPE_W = 58, GROUND = H - 40;
+    let st, last = performance.now(), best = load('flappyBest', 0);
+    const reset = () => { st = { y: H / 2, vy: 0, pipes: [], t: 0, score: 0, mode: 'ready', flap: 0 }; w.querySelector('#fl-share').classList.add('hidden'); };
+    const flapNow = () => {
+      if (st.mode === 'over') { if (st.t - st.overAt > 30) reset(); return; }
+      if (st.mode === 'ready') st.mode = 'play';
+      st.vy = FLAP; st.flap = 1;
+    };
+    const step = () => {
+      st.t++; st.flap *= 0.85;
+      if (st.mode === 'ready') { st.y = H / 2 + Math.sin(st.t / 12) * 8; return; }
+      if (st.mode === 'play') {
+        st.vy += GRAV; st.y += st.vy;
+        if (st.t % 92 === 0) st.pipes.push({ x: W + 10, gap: 90 + Math.random() * (GROUND - 180 - GAP), scored: false });
+        for (const p of st.pipes) {
+          p.x -= SPEED;
+          if (!p.scored && p.x + PIPE_W < W / 3 - 30) { p.scored = true; st.score++; }
+          const hitX = W / 3 + 30 > p.x && W / 3 - 30 < p.x + PIPE_W;
+          if (hitX && (st.y - 14 < p.gap || st.y + 10 > p.gap + GAP)) die();
+        }
+        st.pipes = st.pipes.filter(p => p.x > -PIPE_W);
+        if (st.y < 18) { st.y = 18; st.vy = Math.max(0, st.vy); }
+        if (st.y + 10 > GROUND) die();
+      } else if (st.mode === 'over' && st.y + 10 < GROUND) { st.vy += GRAV; st.y = Math.min(GROUND - 10, st.y + st.vy); }
+    };
+    const die = () => {
+      if (st.mode !== 'play') return;
+      st.mode = 'over'; st.overAt = st.t;
+      if (st.score > best) { best = st.score; store('flappyBest', best); w.querySelector('#fl-best').textContent = best; }
+      const canShare = (view.type === 'server' && isJoined(view.serverId)) || view.type === 'dm';
+      if (canShare && st.score > 0) w.querySelector('#fl-share').classList.remove('hidden');
+    };
+    const paint = () => {
+      const sky = g.createLinearGradient(0, 0, 0, H); sky.addColorStop(0, '#2d1c55'); sky.addColorStop(1, '#8b5cf6');
+      g.fillStyle = sky; g.fillRect(0, 0, W, H);
+      g.fillStyle = 'rgba(255,255,255,.5)';
+      for (let i = 0; i < 24; i++) g.fillRect((i * 97 - st.t * 0.3) % W + (i * 97 - st.t * 0.3 < 0 ? W : 0), (i * 53) % (GROUND - 60), 2, 2);
+      for (const p of st.pipes) {
+        g.fillStyle = '#22c55e'; g.fillRect(p.x, 0, PIPE_W, p.gap); g.fillRect(p.x, p.gap + GAP, PIPE_W, GROUND - p.gap - GAP);
+        g.fillStyle = '#15803d'; g.fillRect(p.x - 4, p.gap - 18, PIPE_W + 8, 18); g.fillRect(p.x - 4, p.gap + GAP, PIPE_W + 8, 18);
+      }
+      g.fillStyle = '#1d1826'; g.fillRect(0, GROUND, W, H - GROUND);
+      g.fillStyle = '#3a3149'; for (let x = -(st.t * SPEED) % 24; x < W; x += 24) g.fillRect(x, GROUND, 12, 6);
+      drawShades(g, W / 3, st.y, Math.max(-0.5, Math.min(1.2, st.vy / 10)), st.flap);
+      g.fillStyle = '#fff'; g.textAlign = 'center'; g.font = '800 40px "Plus Jakarta Sans", system-ui, sans-serif';
+      g.lineWidth = 6; g.strokeStyle = 'rgba(0,0,0,.35)';
+      if (st.mode !== 'ready') { g.strokeText(st.score, W / 2, 70); g.fillText(st.score, W / 2, 70); }
+      g.font = '700 20px "Plus Jakarta Sans", system-ui, sans-serif';
+      if (st.mode === 'ready') { g.strokeText('Click or press Space', W / 2, H / 2 + 70); g.fillText('Click or press Space', W / 2, H / 2 + 70); }
+      if (st.mode === 'over') { g.font = '800 30px "Plus Jakarta Sans", system-ui, sans-serif'; g.strokeText('Game Over', W / 2, H / 2 - 30); g.fillText('Game Over', W / 2, H / 2 - 30);
+        g.font = '700 18px "Plus Jakarta Sans", system-ui, sans-serif'; g.strokeText('Click to play again', W / 2, H / 2 + 6); g.fillText('Click to play again', W / 2, H / 2 + 6); }
+    };
+    const loop = now2 => {
+      if (!cv.isConnected) { document.removeEventListener('keydown', onKey); return; }
+      let steps = Math.min(5, Math.round((now2 - last) / (1000 / 60))); last = now2;
+      while (steps-- > 0) step();
+      paint(); requestAnimationFrame(loop);
+    };
+    const onKey = e => {
+      if (!cv.isConnected) { document.removeEventListener('keydown', onKey); return; }
+      if (e.code === 'Space' || e.key === 'ArrowUp' || e.key === 'w') { e.preventDefault(); flapNow(); }
+    };
+    cv.addEventListener('pointerdown', e => { e.preventDefault(); flapNow(); });
+    setTimeout(() => document.addEventListener('keydown', onKey), 0);
+    w.querySelector('#fl-share').onclick = () => { const sc = st.score; close(); shareToChat(`🕶️ I scored ${sc} in Flappy Shades! Type /flappy to beat me.`); };
+    reset(); requestAnimationFrame(t => { last = t; loop(t); });
+  });
+}
+
 /* ---- @mention autocomplete */
 let mentionState = null; // {start, items, sel}
 function mentionCandidates() {
@@ -1880,6 +2324,15 @@ function mentionCandidates() {
 function updateMentionPopup() {
   const pop = $('#mention-pop');
   const upto = input.value.slice(0, input.selectionStart);
+  const cm = input.value.match(/^\/([a-z]*)$/i);
+  if (cm && upto === input.value) {
+    const items = COMMANDS.filter(c => c.cmd.startsWith(cm[1].toLowerCase()));
+    if (!items.length) { mentionState = null; pop.classList.add('hidden'); return; }
+    const sel = mentionState?.cmds && mentionState.q === cm[1] ? Math.min(mentionState.sel, items.length - 1) : 0;
+    mentionState = { cmds: true, items, sel, q: cm[1] };
+    pop.innerHTML = '<div class="mention-head">Commands</div>' + items.map((c, i) => `<button type="button" class="mention-item ${i === sel ? 'sel' : ''}" data-i="${i}"><b>/${c.cmd}</b><span>${esc(c.desc)}</span></button>`).join('');
+    pop.classList.remove('hidden'); return;
+  }
   const m = upto.match(/(^|[^\w/@])@([a-z0-9_.]{0,20})$/i);
   if (!m) { mentionState = null; pop.classList.add('hidden'); return; }
   const q = m[2].toLowerCase();
@@ -1887,14 +2340,16 @@ function updateMentionPopup() {
     .map(p => ({ p, u: S.usernames.get(p).name, n: profile(p).name }))
     .filter(x => x.u.startsWith(q) || x.n.toLowerCase().startsWith(q))
     .sort((a, b) => a.u.localeCompare(b.u)).slice(0, 8);
+  if (view.type === 'server' && canModerate(pk, view.serverId) && 'everyone'.startsWith(q)) items.unshift({ p: null, u: 'everyone', n: 'Everyone', all: true });
   if (!items.length) { mentionState = null; pop.classList.add('hidden'); return; }
   const sel = mentionState && mentionState.q === q ? Math.min(mentionState.sel, items.length - 1) : 0;
   mentionState = { start: upto.length - m[2].length - 1, items, sel, q };
-  pop.innerHTML = `<div class="mention-head">Members matching @${esc(q)}</div>` + items.map((x, i) => `<button type="button" class="mention-item ${i === sel ? 'sel' : ''}" data-i="${i}">${avatar(x.p, 'xs')}<b>${esc(x.n)}</b><span>@${esc(x.u)}</span></button>`).join('');
+  pop.innerHTML = `<div class="mention-head">Members matching @${esc(q)}</div>` + items.map((x, i) => `<button type="button" class="mention-item ${i === sel ? 'sel' : ''}" data-i="${i}">${x.all ? '<div class="avatar xs" style="background:var(--accent)">@</div>' : avatar(x.p, 'xs')}<b>${esc(x.n)}</b><span>${x.all ? 'Pings everyone in this server' : '@' + esc(x.u)}</span></button>`).join('');
   pop.classList.remove('hidden');
 }
 function pickMention(i) {
   const x = mentionState?.items[i]; if (!x) return;
+  if (mentionState.cmds) { input.value = '/' + x.cmd; mentionState = null; $('#mention-pop').classList.add('hidden'); $('#composer').requestSubmit(); return; }
   const before = input.value.slice(0, mentionState.start), after = input.value.slice(input.selectionStart);
   input.value = `${before}@${x.u} ${after.replace(/^\s+/, '')}`;
   const pos = before.length + x.u.length + 2;
@@ -1918,12 +2373,14 @@ $('#composer').addEventListener('submit', e => {
   e.preventDefault();
   const text = input.value.trim(), img = pendingImage;
   if (!text && !img) return;
+  const command = !img && COMMANDS.find(c => text.toLowerCase() === '/' + c.cmd);
+  if (command) { input.value = ''; autosize(); command.run(); return; }
   const g = sendGate();
   if (g.wait > 0) { updateGate(); return; }
-  if (view.type === 'server' && view.channelId && isJoined(view.serverId)) sendMessage(view.channelId, text, img);
+  if (view.type === 'server' && view.channelId && isJoined(view.serverId)) sendMessage(view.channelId, text, img, replyTo);
   else if (view.type === 'dm') sendDM(view.pk, text, img);
   else return;
-  input.value = ''; autosize(); stickToBottom = true; pendingImage = ''; showAttach();
+  input.value = ''; autosize(); stickToBottom = true; pendingImage = ''; showAttach(); replyTo = null; showReplyBar();
   recordSend();
 });
 window.addEventListener('hashchange', checkInviteHash);

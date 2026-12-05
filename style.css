@@ -329,3 +329,56 @@ select { appearance: auto; }
 .img-view img { display: block; max-width: 92vw; max-height: 86vh; border-radius: 10px; }
 .modal:has(.img-view) { width: auto; max-width: 94vw; background: transparent; box-shadow: none; overflow: visible; }
 .main.dropping::after { content: "Drop an image to send it"; position: absolute; inset: 12px; border: 3px dashed var(--accent); border-radius: 16px; background: rgba(26,18,40,.85); display: grid; place-items: center; font-size: 22px; font-weight: 800; z-index: 30; pointer-events: none; }
+
+/* Replies */
+.reply-bar { display: flex; align-items: center; justify-content: space-between; background: var(--bg-side); border-radius: 10px 10px 0 0; padding: 8px 14px; font-size: 13.5px; color: var(--text-2); }
+.reply-bar button { background: var(--bg-active); border: 0; border-radius: 50%; width: 22px; height: 22px; font-size: 11px; color: var(--text); }
+.reply-bar:not(.hidden) + .composer-box, .attach-preview:not(.hidden) ~ .composer-box { border-radius: 0 0 10px 10px; }
+.reply-ref { grid-column: 1 / -1; display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); margin: 0 0 4px 20px; cursor: pointer; min-width: 0; position: relative; }
+.reply-ref::before { content: ""; position: absolute; left: -12px; top: 9px; width: 24px; height: 12px; border-left: 2px solid #4a4058; border-top: 2px solid #4a4058; border-top-left-radius: 6px; transform: translateX(-6px); }
+.reply-ref .avatar.xs { width: 16px; height: 16px; font-size: 9px; }
+.reply-ref .avatar.xs img.deco { display: none; }
+.reply-ref b { font-weight: 700; white-space: nowrap; }
+.reply-ref span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-2); }
+.reply-ref:hover span { color: var(--text); }
+.reply-ref.gone { cursor: default; font-style: italic; }
+.msg.flash { animation: flash 1.6s ease-out; }
+@keyframes flash { 0%, 30% { background: rgba(139,92,246,.35); } }
+.mention.everyone { background: rgba(242,193,78,.22); color: #ffe6a3; cursor: default; }
+
+/* Ban polls */
+.poll-card { margin: 14px 16px 4px 70px; background: var(--bg-side); border: 1px solid var(--line); border-left: 4px solid var(--red); border-radius: 10px; padding: 12px 14px; display: grid; gap: 8px; max-width: 560px; }
+.poll-card.passed { border-left-color: #f2c14e; }
+.poll-title { font-weight: 800; }
+.poll-sub { font-size: 13px; color: var(--muted); }
+.poll-bar { height: 8px; background: rgba(237,79,107,.35); border-radius: 4px; overflow: hidden; }
+.poll-bar span { display: block; height: 100%; background: var(--green); }
+.poll-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.poll-row .yes { color: #6ee7a0; } .poll-row .no { color: #ff9aac; }
+.poll-row .btn { margin-left: 0; }
+.poll-row .yes + .no { margin-right: auto; }
+.btn.wide + .btn.wide { margin-top: 0; }
+
+/* Games */
+.modal:has(.game) { width: min(420px, 100%); }
+.game { justify-items: center; }
+.game .sub { font-size: 13.5px; }
+.wd-grid { display: grid; grid-template-columns: repeat(5, 46px); gap: 5px; }
+.wd-cell { width: 46px; height: 46px; border: 2px solid var(--line); border-radius: 6px; display: grid; place-items: center; font-size: 26px; font-weight: 800; }
+.wd-cell.filled { border-color: #6b5f80; }
+.wd-cell.correct, .wd-key.correct { background: #3ba55d; border-color: #3ba55d; color: #fff; }
+.wd-cell.present, .wd-key.present { background: #c9a227; border-color: #c9a227; color: #fff; }
+.wd-cell.absent, .wd-key.absent { background: #3a3346; border-color: #3a3346; color: #b9b1c9; }
+.wd-msg { min-height: 20px; font-weight: 700; color: #ffe6a3; }
+.wd-keys { display: grid; gap: 6px; width: 100%; }
+.wd-row { display: flex; gap: 5px; justify-content: center; }
+.wd-key { flex: 1; max-width: 34px; height: 42px; border: 0; border-radius: 6px; background: #5b5070; font-weight: 800; font-size: 14px; padding: 0; }
+.wd-key.wide { max-width: 58px; font-size: 12px; }
+.wd-result { text-align: center; display: grid; gap: 8px; justify-items: center; margin-top: 4px; }
+.wd-stats { display: flex; gap: 18px; }
+.wd-stats span { display: grid; font-size: 11px; color: var(--muted); }
+.wd-stats b { font-size: 22px; color: var(--text); }
+.fl-canvas { width: 100%; max-width: 360px; border-radius: 12px; touch-action: none; cursor: pointer; display: block; }
+.fl-foot { display: flex; justify-content: space-between; align-items: center; width: 100%; max-width: 360px; color: var(--text-2); }
+
+.modal:has(.game) .modal-body { gap: 8px; padding: 18px; }

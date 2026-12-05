@@ -20,6 +20,11 @@ It's a plain static site (HTML, CSS, JavaScript) that runs free on **GitHub Page
 - **Chat:** real-time messages with **bold**, *italic*, `code`, ```code blocks```, ~~strikethrough~~ and clickable links. You can react with emoji and delete your own messages.
 - **Mentions:** type `@` and pick someone from the list, or type their username (like `@owenai`). They get a highlighted message and a red badge on the server and channel.
 - **Images:** click ⊕ next to the message box, paste an image, or drag one into the chat. Photos are shrunk automatically so they send fast, and clicking one opens it full size. This works in DMs too.
+- **Replies:** hover over a message and click ↩️ to reply. The reply shows what it's answering and pings the original sender.
+- **@everyone:** server owners and the admin can ping the whole server.
+- **Red dot on the tab:** if someone pings you or DMs you while you're on another tab or another server, a red dot appears on the OliveCord tab icon.
+- **Ban polls:** any member can start a ban poll from someone's profile. It runs for 24 hours and passes with at least 3 yes votes and more yes than no, which bans that person from the server. Server owners and the admin can't be ban-polled.
+- **Games:** type `/wordle` for the Daily Word (a new word every day at midnight, the same for everyone) or `/flappy` for Flappy Shades. You can share your result in chat.
 - **Disappearing messages:** server messages vanish after **10 days**, and DMs after **20 days**.
 - **Profile pictures:** upload any image in **Settings**. It's cropped to a square and shrunk to 160 px.
 - **Avatar decorations:** pixel frames that go around your avatar, unlocked with codes in **Settings**.
@@ -49,7 +54,13 @@ Only the hashes go in the code, so your codes stay secret even though the repo i
 
 ## Site admin
 
-The admin is whichever account is registered as `olivergptmain` (see `ADMIN_USERNAME` in `app.js`). To lock admin powers to one exact account, put that account's public key in `ADMIN_PUBKEYS`.
+Admin powers belong to **@olivergptmain**, locked to that account's public key in `ADMIN_PUBKEYS` in `app.js`. The admin is the only one who can:
+- delete anyone's message (🗑️ when hovering a message)
+- ban or unban people from all of OliveCord, or lift a server ban (from their profile)
+- delete servers (server menu)
+- set slowmode in any server
+
+The admin can never be banned. `tools/whois.html?u=USERNAME` shows the public key behind any username.
 
 ## Good to know
 
