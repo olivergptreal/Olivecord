@@ -30,6 +30,7 @@ It's a plain static site (HTML, CSS, JavaScript) that runs free on **GitHub Page
 - **Avatar decorations:** pixel frames that go around your avatar, unlocked with codes in **Settings**.
 - **Anti-spam:** sending 5 messages within 5 seconds locks you out for 2 minutes. If you spam again within an hour of that ending, the wait doubles each time (4, 8, 16, 32 minutes), up to 1 hour. The cooldown is saved to your account, so refreshing or switching devices doesn't skip it.
 - **Slowmode:** server owners can set a per-channel slowmode (5 seconds to 6 hours) with the 🐢 button. The site admin (**@olivergptmain**, marked 🛡️) can set it in any server. Owners and the admin don't have to wait.
+- **Players:** the 🌐 Players page (under Direct Messages) lists every account on OliveCord, with search and online status.
 - **Members list:** shows who's online and who's offline. The server owner gets a 👑.
 - **DMs:** end-to-end encrypted direct messages.
 - **Unread markers:** shown on servers, channels, DMs and friend requests.

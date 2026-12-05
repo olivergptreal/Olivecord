@@ -382,3 +382,8 @@ select { appearance: auto; }
 .fl-foot { display: flex; justify-content: space-between; align-items: center; width: 100%; max-width: 360px; color: var(--text-2); }
 
 .modal:has(.game) .modal-body { gap: 8px; padding: 18px; }
+
+/* Players */
+.player-row { cursor: pointer; }
+.pill { display: inline-block; font-size: 11px; font-weight: 800; padding: 1px 7px; border-radius: 10px; background: var(--bg-active); color: var(--text-2); vertical-align: 2px; margin-left: 4px; }
+.pill.red { background: rgba(237,79,107,.25); color: #ffb3c1; }

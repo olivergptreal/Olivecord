@@ -1007,7 +1007,7 @@ function updateTitle() {
 
 function renderRail() {
   const dmUnread = [...S.dms.keys()].some(o => dmUnreadCount(o) > 0) || peopleWithState('incoming').length > 0;
-  let h = `<div class="rail-item ${view.type === 'home' || view.type === 'dm' ? 'active' : ''} ${dmUnread ? 'unread' : ''}"><button class="rail-btn" data-go="home" data-tip="Direct Messages" aria-label="Direct Messages"><div class="logo-mark" style="width:30px;height:30px"></div></button></div><div class="rail-sep"></div>`;
+  let h = `<div class="rail-item ${view.type === 'home' || view.type === 'dm' || view.type === 'players' ? 'active' : ''} ${dmUnread ? 'unread' : ''}"><button class="rail-btn" data-go="home" data-tip="Direct Messages" aria-label="Direct Messages"><div class="logo-mark" style="width:30px;height:30px"></div></button></div><div class="rail-sep"></div>`;
   for (const id of joinedIds()) {
     const s = liveServer(id);
     if (!s) continue;
@@ -1040,6 +1040,7 @@ function renderSidebar() {
     $('#sb-head').innerHTML = `<span class="title">Direct Messages</span>`;
     let h = `<button class="chan ${view.type === 'home' && view.tab !== 'explore' ? 'active' : ''}" data-go="home"><span class="hash">👥</span><span class="name">Friends</span>${peopleWithState('incoming').length ? `<span class="badge">${peopleWithState('incoming').length}</span>` : ''}</button>
       <button class="chan ${view.type === 'explore' ? 'active' : ''}" data-go="explore"><span class="hash">🧭</span><span class="name">Explore Servers</span></button>
+      <button class="chan ${view.type === 'players' ? 'active' : ''}" data-go="players"><span class="hash">🌐</span><span class="name">Players</span></button>
       <div class="sb-section"><span>Direct Messages</span><button data-act="new-dm" title="New message" aria-label="New message">+</button></div>`;
     const convos = [...S.dms.entries()].filter(([o, l]) => !prefs.hiddenDMs.includes(o) && l.some(m => m.created_at > now() - DM_TTL))
       .sort((a, b) => (b[1].at(-1)?.created_at || 0) - (a[1].at(-1)?.created_at || 0));
@@ -1108,6 +1109,10 @@ function renderMain() {
     $('#input').placeholder = `Message @${pr.name}`;
     const list = (S.dms.get(o) || []).filter(m => m.created_at > now() - DM_TTL && (m.from === pk || !isBanned(m.from)));
     setContent(`<div class="messages"><div class="chan-intro">${avatar(o, 'lg')}<h1 style="margin-top:10px">${esc(pr.name)}</h1><p class="muted">This is the beginning of your direct message history with <b>${esc(pr.name)}</b>. Messages here are encrypted and disappear after 20 days.</p></div>${renderMessages(list, false)}</div>`);
+  } else if (view.type === 'players') {
+    renderPlayers();
+    composer.classList.add('hidden');
+    return;
   } else if (view.type === 'explore') {
     setHead(`${menuBtn}<span class="hash">🧭</span><h2>Explore</h2>`);
     composer.classList.add('hidden');
@@ -1187,6 +1192,35 @@ function renderExploreGrid() {
   if (g.innerHTML !== html) g.innerHTML = html;
 }
 
+/* ------------------------------------------------------------------ players: every account on OliveCord */
+let playersSub = null;
+function loadPlayers() {
+  if (playersSub) return;
+  playersSub = pool.subscribeMany(RELAYS, [{ kinds: [APP_KIND], '#L': ['olivecord'], '#d': ['olivecord-login'], limit: 5000 }], {
+    onevent: e => { ingest(e); wantProfile(e.pubkey); },
+    oneose: () => { S.playersLoaded = true; scheduleRender(); },
+  });
+  setTimeout(() => { S.playersLoaded = true; scheduleRender(); }, 6000);
+}
+function renderPlayers() {
+  loadPlayers();
+  const q = ($('#players-q')?.value || '').trim().toLowerCase().replace(/^@/, '');
+  const everyone = [...S.usernames.keys()].filter(p => isAdmin(pk) || !isBanned(p));
+  const list = everyone
+    .filter(p => !q || S.usernames.get(p).name.includes(q) || profile(p).name.toLowerCase().includes(q))
+    .sort((a, b) => (isOnline(b) - isOnline(a)) || (isAdmin(b) - isAdmin(a)) || profile(a).name.localeCompare(profile(b).name));
+  const online = everyone.filter(isOnline).length;
+  setHead(`${menuBtn}<span class="hash">🌐</span><h2>Players</h2><span class="topic">${everyone.length} account${everyone.length === 1 ? '' : 's'} · ${online} online</span>`);
+  const rows = list.slice(0, 500).map(p => {
+    const st = p === pk ? 'me' : friendState(p);
+    const tags = `${isAdmin(p) ? ' <span class="crown" title="OliveCord Admin">🛡️</span>' : ''}${isBanned(p) ? ' <span class="pill red">Banned</span>' : ''}${st === 'friends' ? ' <span class="pill">Friend</span>' : ''}${p === pk ? ' <span class="pill">You</span>' : ''}`;
+    return `<div class="friend-row player-row" data-user="${p}">${avatar(p, '', true)}<div class="info"><b>${esc(profile(p).name)}${tags}</b><small>${esc(tagOf(p))} · ${isOnline(p) ? 'Online' : 'Offline'}</small></div>
+      ${p === pk ? '' : `<button class="round-btn" data-dm="${p}" title="Message" aria-label="Message">💬</button>`}</div>`;
+  }).join('');
+  setContent(`<div class="page"><div class="hero"><h1>Everyone on OliveCord</h1><p>${everyone.length} player${everyone.length === 1 ? '' : 's'} have made an account. Click anyone to see their profile, add them or message them.</p>
+    <input id="players-q" placeholder="Search players" autocomplete="off" autocapitalize="none"></div>
+    ${rows || `<div class="empty"><div class="logo-mark"></div>${S.playersLoaded ? (q ? 'No players match that search.' : 'No players yet.') : 'Loading players…'}</div>`}</div>`);
+}
 function renderFriends() {
   const tab = ['online', 'all', 'pending', 'add'].includes(view.tab) ? view.tab : 'online';
   const incoming = peopleWithState('incoming'), outgoing = peopleWithState('outgoing'), friends = friendsList();
@@ -1561,7 +1595,7 @@ $('#rail').addEventListener('mouseover', e => {
   tip.style.left = r.right + 14 + 'px'; tip.style.top = r.top + r.height / 2 - tip.offsetHeight / 2 + 'px';
 });
 $('#rail').addEventListener('mouseleave', () => document.querySelector('.rail-tip')?.remove());
-document.addEventListener('input', e => { if (e.target.id === 'explore-q') renderExploreGrid(); });
+document.addEventListener('input', e => { if (e.target.id === 'explore-q') renderExploreGrid(); if (e.target.id === 'players-q') renderPlayers(); });
 document.addEventListener('submit', e => {
   if (e.target.id === 'add-friend-form') { e.preventDefault(); const i = $('#friend-id'); addFriend(i.value).then(ok => { if (ok) { i.value = ''; } }); }
 });
