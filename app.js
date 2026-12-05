@@ -87,6 +87,12 @@ function fmtText(text) {
   });
   return h;
 }
+// Exact send time in ms (from the 'ms' tag), so messages sent in the same second stay in order.
+function msOf(ev) {
+  const v = parseInt(ev.tags?.find(t => t[0] === 'ms')?.[1], 10);
+  return v >= ev.created_at * 1000 && v < ev.created_at * 1000 + 1000 ? v : ev.created_at * 1000;
+}
+const byTime = (a, b) => (a.ms ?? msOf(a)) - (b.ms ?? msOf(b)) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 function pkByUsername(u) {
   for (const [p, v] of S.usernames) if (v.name === u) return p;
   return null;
@@ -247,7 +253,7 @@ function ingest(ev) {
       for (const t of ev.tags) if (t[0] === 'p' && isHex64(t[1] || '')) wantProfile(t[1]);
       const list = S.msgs.get(ch) || [];
       list.push(ev);
-      if (list.length > 1 && list[list.length - 2].created_at > ev.created_at) list.sort((a, b) => a.created_at - b.created_at);
+      if (list.length > 1 && byTime(list[list.length - 2], ev) > 0) list.sort(byTime);
       S.msgs.set(ch, list);
       break;
     }
@@ -260,8 +266,8 @@ function ingest(ev) {
         if (list.some(m => m.id === ev.id)) return;
         let img = '';
         if (text.startsWith('OC1:')) { try { const o = JSON.parse(text.slice(4)); text = String(o.t || ''); if (IMG_RE.test(o.img || '') && o.img.length <= MAX_IMG_CHARS * 1.1) img = o.img; } catch { /* plain text */ } }
-        list.push({ id: ev.id, from: ev.pubkey, text, img, created_at: ev.created_at });
-        list.sort((a, b) => a.created_at - b.created_at);
+        list.push({ id: ev.id, from: ev.pubkey, text, img, created_at: ev.created_at, ms: msOf(ev) });
+        list.sort(byTime);
         S.dms.set(other, list);
         if (ev.pubkey !== pk && prefs.hiddenDMs.includes(other)) { prefs.hiddenDMs = prefs.hiddenDMs.filter(x => x !== other); savePrefs(); }
         wantProfile(other); render();
@@ -452,12 +458,14 @@ function mentionedPks(text) {
 async function sendMessage(channelId, text, img = '') {
   const tags = [['e', channelId, RELAYS[0], 'root'], ['t', TAG], ['expiration', String(now() + MSG_TTL)], ...mentionedPks(text).map(p => ['p', p])];
   if (img) tags.push(['oc-img', img]);
-  await publish({ kind: 42, tags, content: text });
+  const t = Date.now(); tags.push(['ms', String(t)]);
+  await publish({ kind: 42, created_at: Math.floor(t / 1000), tags, content: text });
 }
 async function sendDM(other, text, img = '') {
   const plain = img ? 'OC1:' + JSON.stringify({ t: text, img }) : text;
   const content = await nip04.encrypt(toHex(sk), other, plain);
-  const ev = finalizeEvent({ kind: 4, created_at: now(), tags: [['p', other], ['expiration', String(now() + DM_TTL)]], content }, sk);
+  const t = Date.now();
+  const ev = finalizeEvent({ kind: 4, created_at: Math.floor(t / 1000), tags: [['p', other], ['expiration', String(now() + DM_TTL)], ['ms', String(t)]], content }, sk);
   S.dmPlain.set(ev.id, plain);
   S.pending.add(ev.id);
   ingest(ev);
@@ -975,7 +983,7 @@ function renderMessages(list, isChannel) {
     const pr = profile(m.from);
     const newDay = !prev || new Date(prev.created_at * 1000).toDateString() !== new Date(m.created_at * 1000).toDateString();
     if (newDay) h += `<div class="day-sep">${fmtDay(m.created_at)}</div>`;
-    const first = newDay || !prev || prev.from !== m.from || m.created_at - prev.created_at > 420;
+    const first = true; // every message shows its own name, picture and time
     const pending = S.pending.has(m.id);
     let actions = '';
     if (isChannel && isJoined(view.serverId)) {
