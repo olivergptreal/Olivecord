@@ -66,6 +66,8 @@ Admin powers belong to **@olivergptmain**, locked to that account's public key i
 - set slowmode in any server
 - reset someone's points to 0 (from their profile)
 
+@olivergptmain also has every decoration unlocked, unlimited points (shown as ∞), and no spam cooldown.
+
 The admin can never be banned. `tools/whois.html?u=USERNAME` shows the public key behind any username.
 
 ## Good to know

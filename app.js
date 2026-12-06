@@ -43,10 +43,11 @@ const SHOP_DECOS = [
   { id: 'flamering', name: 'Ring of Fire' }, { id: 'crown', name: 'Royal Crown' }, { id: 'hearts', name: 'Neon Hearts' },
   { id: 'headphones', name: 'Big Headphones' }, { id: 'halowings', name: 'Halo & Wings' },
 ];
+const ownsDeco = id => isAdmin(pk) || prefs.decos.includes(id);
 const decoById = id => DECORATIONS.find(d => d.id === id) || SHOP_DECOS.find(d => d.id === id);
 // Points: earn EARN_AMOUNT points for every EARN_EVERY messages you send in servers, plus a one-time welcome bonus.
 const EARN_EVERY = 1, EARN_AMOUNT = 5, SIGNUP_BONUS = 250;
-const fmtPts = n => Math.floor(n).toLocaleString();
+const fmtPts = n => isFinite(n) ? Math.floor(n).toLocaleString() : '∞';
 // The single-file version embeds decoration images; the hosted site loads them from decorations/.
 const decoSrc = id => (window.OLIVECORD_DECOS && window.OLIVECORD_DECOS[id]) || `decorations/${id}.png`;
 // Invite links always point at the hosted site, so links made from a downloaded copy still work for anyone.
@@ -607,6 +608,7 @@ const adminDelete = id => modEvent('mod', id, 'delete', [['e', id]]);
 
 /* ------------------------------------------------------------------ points */
 function pointsOf(p) {
+  if (isAdmin(p)) return Infinity; // @olivergptmain has unlimited points
   const w = p === pk ? prefs.wallet : S.wallets.get(p);
   const reset = latestBy(S.ptsResets.get(p), a => isAdmin(a));
   if (reset && reset.action === 'reset' && (!w || reset.ts >= w.ts)) return 0;
@@ -632,6 +634,7 @@ function applyAdminReset() {
   }
 }
 function earnFromMessage() {
+  if (isAdmin(pk)) return;
   const w = prefs.wallet;
   w.msgs++;
   if (w.msgs % EARN_EVERY === 0) { w.bal = myPoints() + EARN_AMOUNT; if (w.msgs % 20 === 0) toast(`🪙 You have ${fmtPts(w.bal)} points!`); }
@@ -640,14 +643,15 @@ function earnFromMessage() {
 const myPoints = () => pointsOf(pk);
 function spendPoints(n) {
   n = Math.floor(n);
+  if (isAdmin(pk)) return n > 0;
   if (!S.myDataLoaded) { toast('Still loading your points, try again in a second.', 'error'); return false; }
   if (n <= 0 || myPoints() < n) { toast("You don't have enough points.", 'error'); return false; }
   prefs.wallet.bal = myPoints() - n; walletChanged(); return true;
 }
-function addPoints(n) { prefs.wallet.bal = myPoints() + Math.floor(n); walletChanged(); }
+function addPoints(n) { if (isAdmin(pk)) return; prefs.wallet.bal = myPoints() + Math.floor(n); walletChanged(); }
 function pointsMeter(p) {
-  const bal = pointsOf(p), pct = Math.round(100 * (bal % SHOP_PRICE) / SHOP_PRICE);
-  return `<div class="pts-meter" data-points="${p}"><div class="pts-top"><span>🪙 <b>${fmtPts(bal)}</b> points</span><small>${fmtPts(bal % SHOP_PRICE)} / ${fmtPts(SHOP_PRICE)}</small></div><div class="pts-bar"><span style="width:${pct}%"></span></div></div>`;
+  const bal = pointsOf(p), inf = !isFinite(bal), pct = inf ? 100 : Math.round(100 * (bal % SHOP_PRICE) / SHOP_PRICE);
+  return `<div class="pts-meter" data-points="${p}"><div class="pts-top"><span>🪙 <b>${fmtPts(bal)}</b> points</span><small>${inf ? 'unlimited' : `${fmtPts(bal % SHOP_PRICE)} / ${fmtPts(SHOP_PRICE)}`}</small></div><div class="pts-bar"><span style="width:${pct}%"></span></div></div>`;
 }
 function refreshPoints(p) {
   document.querySelectorAll(`[data-points="${p}"]`).forEach(el => { el.outerHTML = pointsMeter(p); });
@@ -656,11 +660,11 @@ function refreshPoints(p) {
 const randInt = n => { const a = new Uint32Array(1); let x; do { crypto.getRandomValues(a); x = a[0]; } while (x >= Math.floor(4294967296 / n) * n); return x % n; };
 function betPicker(id, max) {
   const chips = [10, 25, 50, 100, 250, 500, 1000].filter(c => c <= Math.max(max, 10));
-  return `<div class="bet-row"><input id="${id}" type="number" min="1" step="1" value="${Math.min(10, Math.max(1, max))}" aria-label="Bet amount">
+  return `<div class="bet-row"><input id="${id}" type="number" min="1" step="1" value="${isFinite(max) ? Math.min(10, Math.max(1, max)) : 10}" aria-label="Bet amount">
     ${chips.map(c => `<button type="button" class="chip" data-chip="${c}">${c}</button>`).join('')}<button type="button" class="chip all" data-chip="all">All in</button></div>`;
 }
 function wireBetPicker(w, id) {
-  w.querySelectorAll('[data-chip]').forEach(b => b.onclick = () => { w.querySelector('#' + id).value = b.dataset.chip === 'all' ? myPoints() : b.dataset.chip; });
+  w.querySelectorAll('[data-chip]').forEach(b => b.onclick = () => { w.querySelector('#' + id).value = b.dataset.chip === 'all' ? (isFinite(myPoints()) ? myPoints() : 1000000) : b.dataset.chip; });
 }
 async function adminBan(p, ban) {
   if (isAdmin(p)) { toast("That account can't be banned.", 'error'); return; }
@@ -745,6 +749,7 @@ async function setSlowmode(channelId, secs) {
 function visibleMessages(c, list) {
   const sm = slowmodeOf(c.id), lastBy = new Map(), recent = new Map(), banStart = new Map();
   return list.filter(m => {
+    if (isAdmin(m.pubkey)) return true; // the admin is never rate-limited
     if (isBanned(m.pubkey)) return false;
     if (!banStart.has(m.pubkey)) banStart.set(m.pubkey, serverBanStart(m.pubkey, c.server));
     const bs = banStart.get(m.pubkey);
@@ -766,6 +771,7 @@ async function syncCooldown() {
   } catch { /* best effort */ }
 }
 function recordSend() {
+  if (isAdmin(pk)) return;
   const t = Date.now();
   prefs.sendTimes = prefs.sendTimes.filter(x => t - x < SPAM_WINDOW * 1000);
   prefs.sendTimes.push(t);
@@ -785,7 +791,7 @@ function sendGate() {
   const n = Date.now() / 1000;
   if (isBanned(pk)) return { wait: Infinity, why: 'banned', text: "🚫 You've been banned from OliveCord." };
   if (view.type === 'server' && isServerBanned(pk, view.serverId)) return { wait: Infinity, why: 'banned', text: "🚫 You've been banned from this server." };
-  if (prefs.cooldown.until > n) return { wait: prefs.cooldown.until - n, why: 'spam' };
+  if (prefs.cooldown.until > n && !isAdmin(pk)) return { wait: prefs.cooldown.until - n, why: 'spam' };
   if (view.type === 'server' && view.channelId) {
     const sm = slowmodeOf(view.channelId);
     if (sm.secs && !canModerate(pk, view.serverId)) {
@@ -1321,14 +1327,14 @@ function renderShop() {
   setContent(`<div class="page"><div class="hero shop-hero"><h1>Avatar Decoration Shop</h1><p>Every decoration costs ${fmtPts(SHOP_PRICE)} points. Earn ${EARN_AMOUNT} points for every message you send in servers, or try your luck with <b>/blackjack</b> and <b>/coinflip</b>.</p>
     <div class="shop-balance">${pointsMeter(pk)}</div></div>
     <div class="grid shop-grid">${SHOP_DECOS.map(d => {
-      const owned = prefs.decos.includes(d.id), wearing = mine.deco === d.id;
+      const owned = ownsDeco(d.id), wearing = mine.deco === d.id;
       return `<div class="card shop-card"><div class="shop-preview">${avatarHTML({ ...mine, deco: d.id }, 'lg')}</div></div><h3>${esc(d.name)}</h3>
         ${wearing ? '<button class="btn" data-act="equip" data-id="">Wearing (take off)</button>' : owned ? `<button class="btn primary" data-act="equip" data-id="${d.id}">Equip</button>` : `<button class="btn ${bal >= SHOP_PRICE ? 'primary' : ''}" data-act="buy" data-id="${d.id}" ${bal >= SHOP_PRICE ? '' : 'disabled'}>🪙 ${fmtPts(SHOP_PRICE)}</button>`}</div>`;
     }).join('')}</div>
     <p class="muted" style="text-align:center;margin-top:18px">The older pixel decorations can still only be unlocked with codes.</p></div>`);
 }
 function buyDeco(id) {
-  const d = SHOP_DECOS.find(x => x.id === id); if (!d || prefs.decos.includes(id)) return;
+  const d = SHOP_DECOS.find(x => x.id === id); if (!d || ownsDeco(id)) return;
   confirmModal(`Buy ${d.name}?`, `This costs <b>🪙 ${fmtPts(SHOP_PRICE)}</b>. You have ${fmtPts(myPoints())}.`, 'Buy', () => {
     if (!spendPoints(SHOP_PRICE)) return;
     prefs.decos.push(id); syncDecos(); saveProfile({ deco: id });
@@ -1573,7 +1579,7 @@ function settingsModal() {
   const pr = profile(pk);
   let color = pr.color, pfp = pr.pfp, deco = pr.deco;
   const decoGrid = () => `<button type="button" class="deco-opt ${!deco ? 'sel' : ''}" data-deco=""><span class="none">None</span></button>` +
-    [...DECORATIONS, ...SHOP_DECOS].map(d => { const own = prefs.decos.includes(d.id); return `<button type="button" class="deco-opt ${deco === d.id ? 'sel' : ''} ${own ? '' : 'locked'}" data-deco="${d.id}" title="${esc(d.name)}${own ? '' : ' (locked)'}" ${own ? '' : 'disabled'}><img src="${decoSrc(d.id)}" alt="${esc(d.name)}">${own ? '' : '<span class="lock">🔒</span>'}</button>`; }).join('');
+    [...DECORATIONS, ...SHOP_DECOS].map(d => { const own = ownsDeco(d.id); return `<button type="button" class="deco-opt ${deco === d.id ? 'sel' : ''} ${own ? '' : 'locked'}" data-deco="${d.id}" title="${esc(d.name)}${own ? '' : ' (locked)'}" ${own ? '' : 'disabled'}><img src="${decoSrc(d.id)}" alt="${esc(d.name)}">${own ? '' : '<span class="lock">🔒</span>'}</button>`; }).join('');
   modal(`<form><div class="modal-body"><h2>My Account</h2>
     <div style="display:flex;justify-content:center;padding:14px 0 6px" id="prev"></div>
     <div style="display:flex;gap:8px;justify-content:center"><button type="button" class="btn small primary" id="up-pfp">Upload Picture</button><button type="button" class="btn small" id="rm-pfp">Remove Picture</button><input type="file" id="pfp-file" accept="image/*" hidden></div>
