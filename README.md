@@ -25,6 +25,10 @@ It's a plain static site (HTML, CSS, JavaScript) that runs free on **GitHub Page
 - **Red dot on the tab:** if someone pings you or DMs you while you're on another tab or another server, a red dot appears on the OliveCord tab icon.
 - **Ban polls:** any member can start a ban poll from someone's profile. It runs for 24 hours and passes with at least 3 yes votes and more yes than no, which bans that person from the server. Server owners and the admin can't be ban-polled.
 - **Games:** type `/wordle` for the Daily Word (a new word every day at midnight, the same for everyone) or `/flappy` for Flappy Shades. You can share your result in chat.
+- **Points:** earn 🪙 5 points for every 10 messages you send in servers. Your balance and a progress meter show on your profile for everyone, and at the bottom left for you.
+- **Shop:** 🛒 Shop (under Direct Messages) sells 8 original avatar decorations for 🪙 1,000 each: Kitty Ears, Skull Ring, Space Helmet, Ring of Fire, Royal Crown, Neon Hearts, Big Headphones, and Halo & Wings. The older pixel decorations still need codes.
+- **Blackjack:** type `/blackjack` to play against the dealer for points. 6-deck shoe, blackjack pays 3:2, the dealer stands on soft 17, and you can hit, stand, double down, split once, or take insurance when the dealer shows an ace.
+- **Coinflip:** type `/coinflip`, pick heads or tails and bet. A win pays double, and win streaks add a bonus (+10% per win in a row, up to +50%). "Let it ride" re-bets your winnings, and your best streak is saved.
 - **Disappearing messages:** server messages vanish after **10 days**, and DMs after **20 days**.
 - **Profile pictures:** upload any image in **Settings**. It's cropped to a square and shrunk to 160 px.
 - **Avatar decorations:** pixel frames that go around your avatar, unlocked with codes in **Settings**.
@@ -60,10 +64,13 @@ Admin powers belong to **@olivergptmain**, locked to that account's public key i
 - ban or unban people from all of OliveCord, or lift a server ban (from their profile)
 - delete servers (server menu)
 - set slowmode in any server
+- reset someone's points to 0 (from their profile)
 
 The admin can never be banned. `tools/whois.html?u=USERNAME` shows the public key behind any username.
 
 ## Good to know
+
+- Points are play money with no real-world value, and they can't be bought. Like codes and cooldowns, they're enforced by the site itself, so someone who edits the page's code could change their own balance. The admin can reset anyone's points.
 
 - Server channels are **public**: anyone can read them, like a public Discord server. DMs are encrypted, but who you messaged and when is visible.
 - Message expiry uses NIP-40 expiration tags. Relays that support it delete expired messages, and OliveCord hides them everywhere either way.

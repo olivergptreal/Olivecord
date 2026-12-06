@@ -36,7 +36,17 @@ const DECORATIONS = [
   { id: 'plant', name: 'Happy Plant', hash: 'c893fca05ce8a3ccb5c10234b72aa59b2ae2b3b16823ff23f49ca9f82b4b591f' },
   { id: 'drum', name: 'Drum Buddy', hash: 'f830bd6246be82db4bf769a8593acd746f474737245181000868745b129b9524' },
 ];
-const decoById = id => DECORATIONS.find(d => d.id === id);
+// Shop decorations: bought with points (original artwork made for OliveCord).
+const SHOP_PRICE = 1000;
+const SHOP_DECOS = [
+  { id: 'catears', name: 'Kitty Ears' }, { id: 'skullring', name: 'Skull Ring' }, { id: 'spacehelmet', name: 'Space Helmet' },
+  { id: 'flamering', name: 'Ring of Fire' }, { id: 'crown', name: 'Royal Crown' }, { id: 'hearts', name: 'Neon Hearts' },
+  { id: 'headphones', name: 'Big Headphones' }, { id: 'halowings', name: 'Halo & Wings' },
+];
+const decoById = id => DECORATIONS.find(d => d.id === id) || SHOP_DECOS.find(d => d.id === id);
+// Points: earn 5 points for every 10 messages you send in servers.
+const EARN_EVERY = 10, EARN_AMOUNT = 5;
+const fmtPts = n => Math.floor(n).toLocaleString();
 // The single-file version embeds decoration images; the hosted site loads them from decorations/.
 const decoSrc = id => (window.OLIVECORD_DECOS && window.OLIVECORD_DECOS[id]) || `decorations/${id}.png`;
 // Invite links always point at the hosted site, so links made from a downloaded copy still work for anyone.
@@ -143,6 +153,8 @@ const S = {
   mods: new Map(),          // targetId -> Map(author -> {action, ts})   admin deletions
   bans: new Map(),          // pk -> Map(author -> {action, ts})         site-wide bans
   sunbans: new Map(),       // 'server:pk' -> Map(author -> ts)          admin lifts a server ban
+  wallets: new Map(),       // pk -> {bal, msgs, ts, cfBest}
+  ptsResets: new Map(),     // pk -> Map(admin -> {action, ts})
   polls: new Map(),         // pollId -> {id, server, channel, target, by, reason, created_at, ms}
   votes: new Map(),         // pollId -> Map(voter -> {v, ts})
   adminPk: null,
@@ -154,6 +166,7 @@ const prefs = {
   lastChannel: load('lastChannel', {}),// serverId -> channelId
   joinedAt: load('joinedAt', 0),
   decos: load('decos', []),
+  wallet: load('wallet', { bal: 0, msgs: 0, ts: 0, cfBest: 0, cfStreak: 0, bjWins: 0, bjHands: 0 }),
   cooldown: load('cooldown', { until: 0, level: 0, lastEnd: 0 }),
   sendTimes: load('sendTimes', []),
   decosAt: load('decosAt', 0),
@@ -324,13 +337,22 @@ function ingest(ev) {
         const other = ev.pubkey === pk ? to : ev.pubkey;
         wantProfile(other);
         if (ev.pubkey !== pk && action === 'add' && ev.created_at > bootTime && friendState(other) === 'incoming') toast(profile(other).name + ' sent you a friend request!');
-      } else if (d.startsWith('olivecord-mod:') || d.startsWith('olivecord-ban:')) {
-        const isBan = d.startsWith('olivecord-ban:'), target = d.slice(14);
+      } else if (d === 'olivecord-wallet') {
+        let c; try { c = JSON.parse(ev.content); } catch { break; }
+        const num = v => Math.max(0, Math.min(1e12, Math.floor(+v) || 0));
+        const w = { bal: num(c.bal), msgs: num(c.msgs), ts: ev.created_at, cfBest: num(c.cfBest), cfStreak: num(c.cfStreak), bjWins: num(c.bjWins), bjHands: num(c.bjHands) };
+        const cur = S.wallets.get(ev.pubkey);
+        if (!cur || cur.ts <= ev.created_at) S.wallets.set(ev.pubkey, w);
+        if (ev.pubkey === pk && ev.created_at > prefs.wallet.ts) { prefs.wallet = w; savePrefs(); }
+        refreshPoints(ev.pubkey);
+      } else if (d.startsWith('olivecord-mod:') || d.startsWith('olivecord-ban:') || d.startsWith('olivecord-pts:')) {
+        const kind = d.slice(10, 13), target = d.slice(14);
         if (!isHex64(target)) break;
-        const store = isBan ? S.bans : S.mods;
+        const store = kind === 'ban' ? S.bans : kind === 'pts' ? S.ptsResets : S.mods;
         if (!store.has(target)) store.set(target, new Map());
         const cur = store.get(target).get(ev.pubkey);
         if (!cur || cur.ts < ev.created_at) store.get(target).set(ev.pubkey, { action: ev.content, ts: ev.created_at });
+        if (kind === 'pts') { refreshPoints(target); if (target === pk && S.myDataLoaded) applyAdminReset(); }
       } else if (d.startsWith('olivecord-sunban:')) {
         const key = d.slice(17);
         if (!/^[0-9a-f]{64}:[0-9a-f]{64}$/.test(key)) break;
@@ -426,6 +448,8 @@ function startNetwork() {
     { kinds: [40], '#t': [TAG], limit: 2000 },
     { kinds: [5, 7], '#t': [TAG], limit: 5000 },
     { kinds: [APP_KIND], '#k': ['olivecord-slowmode', 'olivecord-mod', 'olivecord-poll', 'olivecord-vote'], limit: 10000 },
+    { kinds: [APP_KIND], '#k': ['olivecord-wallet'], limit: 5000 },
+    { kinds: [0], '#t': [TAG], since: now() - 60 },   // live profile changes (pictures, decorations, names)
     { kinds: [PRESENCE_KIND], '#t': [TAG], since: now() - ONLINE_WINDOW },
   ], { onevent: ingest, oneose: () => { S.globalLoaded = true; render(); } });
   pool.subscribeMany(RELAYS, [
@@ -526,7 +550,7 @@ async function toggleReaction(msg, emoji) {
 async function saveProfile(changes) {
   const cur = profile(pk);
   const next = { name: cur.name, color: cur.color, about: cur.about, pfp: cur.pfp, deco: cur.deco, ...changes };
-  await publish({ kind: 0, tags: [], content: JSON.stringify({ name: next.name, display_name: next.name, about: next.about, olivecord_color: next.color, olivecord_pfp: next.pfp || undefined, olivecord_deco: next.deco || undefined }) });
+  await publish({ kind: 0, tags: [['t', TAG]], content: JSON.stringify({ name: next.name, display_name: next.name, about: next.about, olivecord_color: next.color, olivecord_pfp: next.pfp || undefined, olivecord_deco: next.deco || undefined }) });
 }
 
 /* ------------------------------------------------------------------ pfp + decorations */
@@ -580,6 +604,64 @@ async function modEvent(kind, target, action, extraTags = []) {
   await publish({ kind: APP_KIND, tags: [['d', `olivecord-${kind}:${target}`], ['k', 'olivecord-mod'], ['t', TAG], ...extraTags], content: action });
 }
 const adminDelete = id => modEvent('mod', id, 'delete', [['e', id]]);
+
+/* ------------------------------------------------------------------ points */
+function pointsOf(p) {
+  const w = p === pk ? prefs.wallet : S.wallets.get(p);
+  const reset = latestBy(S.ptsResets.get(p), a => isAdmin(a));
+  if (reset && reset.action === 'reset' && (!w || reset.ts >= w.ts)) return 0;
+  return w ? w.bal : 0;
+}
+let walletTimer = null;
+function walletChanged() {
+  savePrefs(); refreshPoints(pk);
+  clearTimeout(walletTimer);
+  walletTimer = setTimeout(publishWallet, 1200);
+}
+async function publishWallet() {
+  if (!S.myDataLoaded) { walletTimer = setTimeout(publishWallet, 1500); return; }
+  const t = now(); prefs.wallet.ts = t; savePrefs();
+  const w = prefs.wallet;
+  await publish({ kind: APP_KIND, created_at: t, tags: [['d', 'olivecord-wallet'], ['k', 'olivecord-wallet'], ['t', TAG]],
+    content: JSON.stringify({ bal: w.bal, msgs: w.msgs, cfBest: w.cfBest, cfStreak: w.cfStreak, bjWins: w.bjWins, bjHands: w.bjHands }) }, { quiet: true });
+}
+function applyAdminReset() {
+  const reset = latestBy(S.ptsResets.get(pk), a => isAdmin(a));
+  if (reset && reset.action === 'reset' && reset.ts >= prefs.wallet.ts && prefs.wallet.bal > 0) {
+    prefs.wallet.bal = 0; walletChanged(); toast('An admin reset your points to 0.', 'error');
+  }
+}
+function earnFromMessage() {
+  const w = prefs.wallet;
+  w.msgs++;
+  if (w.msgs % EARN_EVERY === 0) { w.bal += EARN_AMOUNT; toast(`🪙 +${EARN_AMOUNT} points! You have ${fmtPts(w.bal)}.`); }
+  walletChanged();
+}
+const myPoints = () => pointsOf(pk);
+function spendPoints(n) {
+  n = Math.floor(n);
+  if (!S.myDataLoaded) { toast('Still loading your points, try again in a second.', 'error'); return false; }
+  if (n <= 0 || myPoints() < n) { toast("You don't have enough points.", 'error'); return false; }
+  prefs.wallet.bal = myPoints() - n; walletChanged(); return true;
+}
+function addPoints(n) { prefs.wallet.bal = myPoints() + Math.floor(n); walletChanged(); }
+function pointsMeter(p) {
+  const bal = pointsOf(p), pct = Math.round(100 * (bal % SHOP_PRICE) / SHOP_PRICE);
+  return `<div class="pts-meter" data-points="${p}"><div class="pts-top"><span>🪙 <b>${fmtPts(bal)}</b> points</span><small>${fmtPts(bal % SHOP_PRICE)} / ${fmtPts(SHOP_PRICE)}</small></div><div class="pts-bar"><span style="width:${pct}%"></span></div></div>`;
+}
+function refreshPoints(p) {
+  document.querySelectorAll(`[data-points="${p}"]`).forEach(el => { el.outerHTML = pointsMeter(p); });
+  if (p === pk) { const el = $('#up-pts'); if (el) el.textContent = '🪙 ' + fmtPts(myPoints()); }
+}
+const randInt = n => { const a = new Uint32Array(1); let x; do { crypto.getRandomValues(a); x = a[0]; } while (x >= Math.floor(4294967296 / n) * n); return x % n; };
+function betPicker(id, max) {
+  const chips = [10, 25, 50, 100, 250, 500, 1000].filter(c => c <= Math.max(max, 10));
+  return `<div class="bet-row"><input id="${id}" type="number" min="1" step="1" value="${Math.min(10, Math.max(1, max))}" aria-label="Bet amount">
+    ${chips.map(c => `<button type="button" class="chip" data-chip="${c}">${c}</button>`).join('')}<button type="button" class="chip all" data-chip="all">All in</button></div>`;
+}
+function wireBetPicker(w, id) {
+  w.querySelectorAll('[data-chip]').forEach(b => b.onclick = () => { w.querySelector('#' + id).value = b.dataset.chip === 'all' ? myPoints() : b.dataset.chip; });
+}
 async function adminBan(p, ban) {
   if (isAdmin(p)) { toast("That account can't be banned.", 'error'); return; }
   await modEvent('ban', p, ban ? 'ban' : 'unban', [['p', p]]);
@@ -844,7 +926,7 @@ async function signUp(username, pass) {
   const key = generateSecretKey();
   const rec = await loginRecord(key, username, pass);
   const color = COLORS[Math.floor(Math.random() * COLORS.length)];
-  const prof = finalizeEvent({ kind: 0, created_at: now(), tags: [], content: JSON.stringify({ name: username, display_name: username, olivecord_color: color }) }, key);
+  const prof = finalizeEvent({ kind: 0, created_at: now(), tags: [['t', TAG]], content: JSON.stringify({ name: username, display_name: username, olivecord_color: color }) }, key);
   if (!await sendSigned(rec)) return "Couldn't reach the chat network. Check your connection and try again.";
   sendSigned(prof);
   ingest(rec); ingest(prof);
@@ -864,6 +946,7 @@ async function logIn(username, pass) {
   return 'Wrong password. Try again.';
 }
 function afterMyData() {
+  applyAdminReset(); refreshPoints(pk);
   if (prefs.joined.length && !prefs.joinedAt) syncJoined();
   if (!S.usernames.has(pk)) saveAccountModal();
 }
@@ -1007,7 +1090,7 @@ function updateTitle() {
 
 function renderRail() {
   const dmUnread = [...S.dms.keys()].some(o => dmUnreadCount(o) > 0) || peopleWithState('incoming').length > 0;
-  let h = `<div class="rail-item ${view.type === 'home' || view.type === 'dm' || view.type === 'players' ? 'active' : ''} ${dmUnread ? 'unread' : ''}"><button class="rail-btn" data-go="home" data-tip="Direct Messages" aria-label="Direct Messages"><div class="logo-mark" style="width:30px;height:30px"></div></button></div><div class="rail-sep"></div>`;
+  let h = `<div class="rail-item ${view.type === 'home' || view.type === 'dm' || view.type === 'players' || view.type === 'shop' ? 'active' : ''} ${dmUnread ? 'unread' : ''}"><button class="rail-btn" data-go="home" data-tip="Direct Messages" aria-label="Direct Messages"><div class="logo-mark" style="width:30px;height:30px"></div></button></div><div class="rail-sep"></div>`;
   for (const id of joinedIds()) {
     const s = liveServer(id);
     if (!s) continue;
@@ -1020,7 +1103,7 @@ function renderRail() {
 
 function userPanel() {
   const pr = profile(pk);
-  $('#userpanel').innerHTML = `${avatar(pk, 'sm', true)}<div class="who"><b>${esc(pr.name)}</b><small>${tagOf(pk)}</small></div>
+  $('#userpanel').innerHTML = `${avatar(pk, 'sm', true)}<div class="who"><b>${esc(pr.name)}</b><small><span id="up-pts" data-act="shop" title="Your points: open the shop">🪙 ${fmtPts(myPoints())}</span> · ${tagOf(pk)}</small></div>
     <button class="icon-btn" data-act="settings" title="Settings" aria-label="Settings"><svg width="20" height="20" viewBox="0 0 24 24"><path fill="currentColor" d="M19.4 13a7.5 7.5 0 0 0 0-2l2.1-1.6-2-3.5-2.5 1a7.7 7.7 0 0 0-1.7-1L15 3h-4l-.4 2.9a7.7 7.7 0 0 0-1.7 1l-2.5-1-2 3.5L6.6 11a7.5 7.5 0 0 0 0 2l-2.1 1.6 2 3.5 2.5-1a7.7 7.7 0 0 0 1.7 1L11 21h4l.4-2.9a7.7 7.7 0 0 0 1.7-1l2.5 1 2-3.5zM13 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7z" transform="translate(-1 0)"/></svg></button>`;
 }
 
@@ -1041,6 +1124,7 @@ function renderSidebar() {
     let h = `<button class="chan ${view.type === 'home' && view.tab !== 'explore' ? 'active' : ''}" data-go="home"><span class="hash">👥</span><span class="name">Friends</span>${peopleWithState('incoming').length ? `<span class="badge">${peopleWithState('incoming').length}</span>` : ''}</button>
       <button class="chan ${view.type === 'explore' ? 'active' : ''}" data-go="explore"><span class="hash">🧭</span><span class="name">Explore Servers</span></button>
       <button class="chan ${view.type === 'players' ? 'active' : ''}" data-go="players"><span class="hash">🌐</span><span class="name">Players</span></button>
+      <button class="chan ${view.type === 'shop' ? 'active' : ''}" data-go="shop"><span class="hash">🛒</span><span class="name">Shop</span></button>
       <div class="sb-section"><span>Direct Messages</span><button data-act="new-dm" title="New message" aria-label="New message">+</button></div>`;
     const convos = [...S.dms.entries()].filter(([o, l]) => !prefs.hiddenDMs.includes(o) && l.some(m => m.created_at > now() - DM_TTL))
       .sort((a, b) => (b[1].at(-1)?.created_at || 0) - (a[1].at(-1)?.created_at || 0));
@@ -1109,6 +1193,10 @@ function renderMain() {
     $('#input').placeholder = `Message @${pr.name}`;
     const list = (S.dms.get(o) || []).filter(m => m.created_at > now() - DM_TTL && (m.from === pk || !isBanned(m.from)));
     setContent(`<div class="messages"><div class="chan-intro">${avatar(o, 'lg')}<h1 style="margin-top:10px">${esc(pr.name)}</h1><p class="muted">This is the beginning of your direct message history with <b>${esc(pr.name)}</b>. Messages here are encrypted and disappear after 20 days.</p></div>${renderMessages(list, false)}</div>`);
+  } else if (view.type === 'shop') {
+    renderShop();
+    composer.classList.add('hidden');
+    return;
   } else if (view.type === 'players') {
     renderPlayers();
     composer.classList.add('hidden');
@@ -1220,6 +1308,27 @@ function renderPlayers() {
   setContent(`<div class="page"><div class="hero"><h1>Everyone on OliveCord</h1><p>${everyone.length} player${everyone.length === 1 ? '' : 's'} have made an account. Click anyone to see their profile, add them or message them.</p>
     <input id="players-q" placeholder="Search players" autocomplete="off" autocapitalize="none"></div>
     ${rows || `<div class="empty"><div class="logo-mark"></div>${S.playersLoaded ? (q ? 'No players match that search.' : 'No players yet.') : 'Loading players…'}</div>`}</div>`);
+}
+/* ------------------------------------------------------------------ shop */
+function renderShop() {
+  const bal = myPoints(), mine = profile(pk);
+  setHead(`${menuBtn}<span class="hash">🛒</span><h2>Shop</h2><span class="topic">🪙 ${fmtPts(bal)} points</span>`);
+  setContent(`<div class="page"><div class="hero shop-hero"><h1>Avatar Decoration Shop</h1><p>Every decoration costs ${fmtPts(SHOP_PRICE)} points. Earn ${EARN_AMOUNT} points for every ${EARN_EVERY} messages you send in servers, or try your luck with <b>/blackjack</b> and <b>/coinflip</b>.</p>
+    <div class="shop-balance">${pointsMeter(pk)}</div></div>
+    <div class="grid shop-grid">${SHOP_DECOS.map(d => {
+      const owned = prefs.decos.includes(d.id), wearing = mine.deco === d.id;
+      return `<div class="card shop-card"><div class="shop-preview">${avatarHTML({ ...mine, deco: d.id }, 'lg')}</div></div><h3>${esc(d.name)}</h3>
+        ${wearing ? '<button class="btn" data-act="equip" data-id="">Wearing (take off)</button>' : owned ? `<button class="btn primary" data-act="equip" data-id="${d.id}">Equip</button>` : `<button class="btn ${bal >= SHOP_PRICE ? 'primary' : ''}" data-act="buy" data-id="${d.id}" ${bal >= SHOP_PRICE ? '' : 'disabled'}>🪙 ${fmtPts(SHOP_PRICE)}</button>`}</div>`;
+    }).join('')}</div>
+    <p class="muted" style="text-align:center;margin-top:18px">The older pixel decorations can still only be unlocked with codes.</p></div>`);
+}
+function buyDeco(id) {
+  const d = SHOP_DECOS.find(x => x.id === id); if (!d || prefs.decos.includes(id)) return;
+  confirmModal(`Buy ${d.name}?`, `This costs <b>🪙 ${fmtPts(SHOP_PRICE)}</b>. You have ${fmtPts(myPoints())}.`, 'Buy', () => {
+    if (!spendPoints(SHOP_PRICE)) return;
+    prefs.decos.push(id); syncDecos(); saveProfile({ deco: id });
+    toast(`You bought ${d.name}! It's on your avatar now.`); render();
+  });
 }
 function renderFriends() {
   const tab = ['online', 'all', 'pending', 'add'].includes(view.tab) ? view.tab : 'online';
@@ -1403,6 +1512,7 @@ function profileModal(p) {
   }[st] || '';
   modal(`<div class="modal-body profile-card">${avatar(p, 'lg', true)}<h2 style="margin-top:6px">${esc(pr.name)}</h2><span class="tag">${esc(tagOf(p))} · ${isOnline(p) ? 'Online' : 'Offline'}${st === 'friends' ? ' · Friend' : ''}</span>
     ${pr.about ? `<p style="margin:4px 0;color:var(--text-2)">${esc(pr.about)}</p>` : ''}
+    ${pointsMeter(p)}
     ${p === pk ? '<button class="btn primary wide" data-a="settings">Edit Profile</button>' : `<div style="display:flex;gap:8px;width:100%;margin-top:8px"><button class="btn primary" style="flex:1" data-a="msg">Message</button>${friendBtn}</div>`}
     ${modButtons(p)}</div>`, (w, close) => {
     w.onclick = e => {
@@ -1416,6 +1526,7 @@ function profileModal(p) {
       if (a === 'unban') adminBan(p, false);
       if (a === 'sunban') adminServerUnban(view.serverId, p);
       if (a === 'poll') banPollModal(p);
+      if (a === 'reset-pts') confirmModal('Reset points', `Set <b>${esc(pr.name)}</b>'s points to 0?`, 'Reset Points', () => { modEvent('pts', p, 'reset', [['p', p]]); toast('Points reset.'); });
     };
   });
 }
@@ -1428,6 +1539,7 @@ function modButtons(p) {
   }
   if (isAdmin(pk)) {
     if (inServer && isServerBanned(p, view.serverId)) h += '<button class="btn wide" data-a="sunban">Unban from This Server</button>';
+    h += '<button class="btn wide" data-a="reset-pts">🪙 Reset Points</button>';
     h += isBanned(p) ? '<button class="btn wide" data-a="unban">Unban from OliveCord</button>' : '<button class="btn danger wide" data-a="ban">🛡️ Ban from OliveCord</button>';
   }
   return h;
@@ -1456,7 +1568,7 @@ function settingsModal() {
   const pr = profile(pk);
   let color = pr.color, pfp = pr.pfp, deco = pr.deco;
   const decoGrid = () => `<button type="button" class="deco-opt ${!deco ? 'sel' : ''}" data-deco=""><span class="none">None</span></button>` +
-    DECORATIONS.map(d => { const own = prefs.decos.includes(d.id); return `<button type="button" class="deco-opt ${deco === d.id ? 'sel' : ''} ${own ? '' : 'locked'}" data-deco="${d.id}" title="${esc(d.name)}${own ? '' : ' (locked)'}" ${own ? '' : 'disabled'}><img src="${decoSrc(d.id)}" alt="${esc(d.name)}">${own ? '' : '<span class="lock">🔒</span>'}</button>`; }).join('');
+    [...DECORATIONS, ...SHOP_DECOS].map(d => { const own = prefs.decos.includes(d.id); return `<button type="button" class="deco-opt ${deco === d.id ? 'sel' : ''} ${own ? '' : 'locked'}" data-deco="${d.id}" title="${esc(d.name)}${own ? '' : ' (locked)'}" ${own ? '' : 'disabled'}><img src="${decoSrc(d.id)}" alt="${esc(d.name)}">${own ? '' : '<span class="lock">🔒</span>'}</button>`; }).join('');
   modal(`<form><div class="modal-body"><h2>My Account</h2>
     <div style="display:flex;justify-content:center;padding:14px 0 6px" id="prev"></div>
     <div style="display:flex;gap:8px;justify-content:center"><button type="button" class="btn small primary" id="up-pfp">Upload Picture</button><button type="button" class="btn small" id="rm-pfp">Remove Picture</button><input type="file" id="pfp-file" accept="image/*" hidden></div>
@@ -1547,6 +1659,9 @@ document.addEventListener('click', e => {
     case 'server-menu': return $('.menu') ? closePopups() : serverMenu(el);
     case 'invite': return inviteModal();
     case 'slowmode': return slowmodeModal();
+    case 'shop': return go({ type: 'shop' });
+    case 'buy': return buyDeco(id);
+    case 'equip': saveProfile({ deco: id }); toast(id ? 'Decoration equipped!' : 'Decoration removed.'); return setTimeout(render, 50);
     case 'admin-del': return confirmModal('Delete Message', 'Delete this message for everyone? (admin)', 'Delete', () => adminDelete(id));
     case 'vote': return vote(id, el.dataset.v);
     case 'reply': {
@@ -1674,6 +1789,8 @@ function showReplyBar() {
 const COMMANDS = [
   { cmd: 'wordle', desc: "Play today's Daily Word puzzle", run: () => openDailyWord() },
   { cmd: 'flappy', desc: 'Play Flappy Shades', run: () => openFlappy() },
+  { cmd: 'blackjack', desc: 'Bet points on blackjack', run: () => openBlackjack() },
+  { cmd: 'coinflip', desc: 'Bet points on a coin flip', run: () => openCoinflip() },
 ];
 
 /* ------------------------------------------------------------------ Daily Word (/wordle) */
@@ -1866,6 +1983,200 @@ function openFlappy() {
   });
 }
 
+/* ------------------------------------------------------------------ Blackjack (/blackjack) */
+// 6-deck shoe, blackjack pays 3:2, dealer stands on soft 17, double on any first two cards,
+// split once (split aces get one card each), insurance when the dealer shows an ace.
+const SUITS = ['♠', '♥', '♦', '♣'], RANKS = ['A', '2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K'];
+let bjShoe = [];
+function bjDraw() {
+  if (bjShoe.length < 60) {
+    bjShoe = [];
+    for (let d = 0; d < 6; d++) for (const s2 of SUITS) for (const r of RANKS) bjShoe.push({ r, s: s2 });
+    for (let i = bjShoe.length - 1; i > 0; i--) { const j = randInt(i + 1); [bjShoe[i], bjShoe[j]] = [bjShoe[j], bjShoe[i]]; }
+  }
+  return bjShoe.pop();
+}
+const cardVal = c => c.r === 'A' ? 11 : ['J', 'Q', 'K'].includes(c.r) ? 10 : +c.r;
+function handTotal(cards) {
+  let t = 0, aces = 0;
+  for (const c of cards) { t += cardVal(c); if (c.r === 'A') aces++; }
+  while (t > 21 && aces) { t -= 10; aces--; }
+  return { t, soft: aces > 0 };
+}
+const isNatural = h => h.cards.length === 2 && handTotal(h.cards).t === 21 && !h.fromSplit;
+function cardHTML(c, hidden = false) {
+  if (hidden) return '<div class="card-face back"></div>';
+  const red = c.s === '♥' || c.s === '♦';
+  return `<div class="card-face ${red ? 'red' : ''}"><span>${c.r}</span><b>${c.s}</b></div>`;
+}
+function openBlackjack() {
+  modal(`<div class="modal-body game casino"><h2>🃏 Blackjack</h2><p class="sub">Beat the dealer without going over 21. Blackjack pays 3:2 · dealer stands on soft 17.</p>
+    <div class="bj-table" id="bj-table"></div><div id="bj-controls" class="bj-controls"></div><div class="casino-foot">Balance: <b id="bj-bal"></b></div></div>`, (w) => {
+    let g = null; // {bet, hands:[{cards,bet,done,doubled,fromSplit}], active, dealer, phase, insurance, msg, net}
+    const bal = () => { w.querySelector('#bj-bal').textContent = '🪙 ' + fmtPts(myPoints()); };
+    const draw = () => {
+      if (!w.isConnected) return;
+      bal();
+      const table = w.querySelector('#bj-table'), ctl = w.querySelector('#bj-controls');
+      if (!g || g.phase === 'bet') {
+        table.innerHTML = `<div class="bj-empty">${g?.msg ? `<div class="bj-result ${g.net > 0 ? 'win' : g.net < 0 ? 'lose' : ''}">${g.msg}</div>` : 'Place your bet to start.'}</div>`;
+        if (g?.hands) table.innerHTML = renderTable(true) + table.innerHTML;
+        ctl.innerHTML = `${betPicker('bj-bet', myPoints())}<button type="button" class="btn primary wide" id="bj-deal">Deal</button>
+          ${g?.msg && g.net > 0 ? '<button type="button" class="btn wide" id="bj-share">Share win in chat</button>' : ''}`;
+        wireBetPicker(w, 'bj-bet');
+        ctl.querySelector('#bj-deal').onclick = deal;
+        const sh = ctl.querySelector('#bj-share'); if (sh) sh.onclick = () => shareToChat(`🃏 I just won ${fmtPts(g.net)} points at blackjack! Type /blackjack to play.`);
+        return;
+      }
+      table.innerHTML = renderTable(g.phase === 'done');
+      const h = g.hands[g.active];
+      if (g.phase === 'insurance') {
+        ctl.innerHTML = `<p class="bj-q">Dealer shows an ace. Buy insurance for 🪙 ${fmtPts(Math.floor(g.bet / 2))}?</p><div class="bj-btns"><button type="button" class="btn" id="bj-ins-yes">Yes, insure</button><button type="button" class="btn primary" id="bj-ins-no">No thanks</button></div>`;
+        ctl.querySelector('#bj-ins-yes').onclick = () => { const c2 = Math.floor(g.bet / 2); if (c2 > 0 && spendPoints(c2)) g.insurance = c2; afterInsurance(); };
+        ctl.querySelector('#bj-ins-no').onclick = afterInsurance;
+        return;
+      }
+      if (g.phase === 'play') {
+        const two = h.cards.length === 2;
+        const canDouble = two && myPoints() >= h.bet;
+        const canSplit = two && g.hands.length === 1 && cardVal(h.cards[0]) === cardVal(h.cards[1]) && myPoints() >= h.bet;
+        ctl.innerHTML = `<div class="bj-btns"><button type="button" class="btn primary" data-bj="hit">Hit</button><button type="button" class="btn" data-bj="stand">Stand</button>
+          ${canDouble ? '<button type="button" class="btn" data-bj="double">Double</button>' : ''}${canSplit ? '<button type="button" class="btn" data-bj="split">Split</button>' : ''}</div>`;
+        ctl.querySelectorAll('[data-bj]').forEach(b => b.onclick = () => act(b.dataset.bj));
+      }
+    };
+    const renderTable = reveal => {
+      const dt = handTotal(g.dealer);
+      return `<div class="bj-hand dealer"><div class="bj-label">Dealer ${reveal ? `<b>${dt.t}</b>` : ''}</div><div class="bj-cards">${g.dealer.map((c, i) => cardHTML(c, i === 1 && !reveal)).join('')}</div></div>` +
+        g.hands.map((h, i) => { const ht = handTotal(h.cards);
+          return `<div class="bj-hand ${i === g.active && g.phase === 'play' ? 'active' : ''}"><div class="bj-label">${g.hands.length > 1 ? `Hand ${i + 1}` : 'You'} <b>${ht.t}${ht.soft && ht.t < 21 ? ' (soft)' : ''}</b> · bet 🪙 ${fmtPts(h.bet)}${h.result ? ` · <span class="tag-${h.result}">${h.result}</span>` : ''}</div><div class="bj-cards">${h.cards.map(c => cardHTML(c)).join('')}</div></div>`; }).join('');
+    };
+    const deal = () => {
+      const bet = Math.floor(+w.querySelector('#bj-bet').value || 0);
+      if (bet < 1) { toast('Bet at least 1 point.', 'error'); return; }
+      if (!spendPoints(bet)) return;
+      g = { bet, hands: [{ cards: [bjDraw(), bjDraw()], bet, done: false }], active: 0, dealer: [bjDraw(), bjDraw()], phase: 'play', insurance: 0, net: -bet };
+      // deal order cosmetic only; cards are random either way
+      if (g.dealer[0].r === 'A' && myPoints() >= Math.floor(bet / 2) && Math.floor(bet / 2) > 0) { g.phase = 'insurance'; draw(); return; }
+      afterInsurance();
+    };
+    const afterInsurance = () => {
+      const dealerBJ = handTotal(g.dealer).t === 21;
+      if (g.insurance && dealerBJ) addPoints(g.insurance * 3);
+      if (dealerBJ || isNatural(g.hands[0])) return finish();
+      g.phase = 'play'; draw();
+    };
+    const nextHand = () => {
+      g.hands[g.active].done = true;
+      if (g.active + 1 < g.hands.length) { g.active++; const h = g.hands[g.active]; if (h.cards.length < 2) h.cards.push(bjDraw()); if (h.splitAces) return nextHand(); draw(); }
+      else dealerPlay();
+    };
+    const act = a => {
+      const h = g.hands[g.active];
+      if (a === 'hit') { h.cards.push(bjDraw()); if (handTotal(h.cards).t >= 21) return nextHand(); return draw(); }
+      if (a === 'stand') return nextHand();
+      if (a === 'double') { if (!spendPoints(h.bet)) return; g.net -= h.bet; h.bet *= 2; h.cards.push(bjDraw()); return nextHand(); }
+      if (a === 'split') {
+        if (!spendPoints(h.bet)) return; g.net -= h.bet;
+        const aces = h.cards[0].r === 'A';
+        g.hands = [{ cards: [h.cards[0], bjDraw()], bet: h.bet, fromSplit: true, splitAces: aces }, { cards: [h.cards[1]], bet: h.bet, fromSplit: true, splitAces: aces }];
+        g.active = 0;
+        if (aces) return nextHand();
+        return draw();
+      }
+    };
+    const dealerPlay = () => {
+      const anyLive = g.hands.some(h => handTotal(h.cards).t <= 21);
+      if (anyLive) { let dt = handTotal(g.dealer); while (dt.t < 17) { g.dealer.push(bjDraw()); dt = handTotal(g.dealer); } }
+      finish();
+    };
+    const finish = () => {
+      const dt = handTotal(g.dealer).t, dealerBJ = g.dealer.length === 2 && dt === 21;
+      let back = 0;
+      for (const h of g.hands) {
+        const ht = handTotal(h.cards).t;
+        if (isNatural(h) && !dealerBJ) { h.result = 'blackjack'; back += h.bet + Math.floor(h.bet * 1.5); }
+        else if (ht > 21) h.result = 'bust';
+        else if (dealerBJ && !isNatural(h)) h.result = 'lose';
+        else if (dealerBJ && isNatural(h)) { h.result = 'push'; back += h.bet; }
+        else if (dt > 21 || ht > dt) { h.result = 'win'; back += h.bet * 2; }
+        else if (ht === dt) { h.result = 'push'; back += h.bet; }
+        else h.result = 'lose';
+      }
+      if (back) addPoints(back);
+      g.net += back + (g.insurance && dealerBJ ? g.insurance * 3 : 0) - (g.insurance || 0);
+      const wins = g.hands.filter(h => ['win', 'blackjack'].includes(h.result)).length;
+      prefs.wallet.bjHands = (prefs.wallet.bjHands || 0) + g.hands.length; prefs.wallet.bjWins = (prefs.wallet.bjWins || 0) + wins; walletChanged();
+      const label = g.hands.some(h => h.result === 'blackjack') && g.net > 0 ? 'Blackjack!' : g.net > 0 ? 'You win!' : g.net < 0 ? (g.hands.every(h => h.result === 'bust') ? 'Bust!' : 'Dealer wins') : 'Push';
+      g.msg = `${label} ${g.net > 0 ? `+🪙 ${fmtPts(g.net)}` : g.net < 0 ? `−🪙 ${fmtPts(-g.net)}` : '(bet returned)'}`;
+      g.phase = 'bet'; draw();
+    };
+    draw();
+  });
+}
+
+/* ------------------------------------------------------------------ Coinflip (/coinflip) */
+// Win pays double your bet. Every win in a row after the first adds a streak bonus of +10% (max +50%).
+function openCoinflip() {
+  modal(`<div class="modal-body game casino"><h2>🪙 Coinflip</h2><p class="sub">Pick a side and bet. Win streaks earn a bonus: +10% per win in a row (up to +50%).</p>
+    <div class="coin-stage"><div class="coin" id="cf-coin"><div class="coin-face heads">H</div><div class="coin-face tails">T</div></div></div>
+    <div class="cf-result" id="cf-result"></div>
+    <div class="cf-streak" id="cf-streak"></div>
+    <div class="cf-sides"><button type="button" class="btn cf-side sel" data-side="heads">Heads</button><button type="button" class="btn cf-side" data-side="tails">Tails</button></div>
+    <div id="cf-bet-wrap"></div>
+    <div class="bj-btns"><button type="button" class="btn primary" id="cf-flip">Flip!</button><button type="button" class="btn hidden" id="cf-ride">Let it ride</button><button type="button" class="btn hidden" id="cf-share">Share streak</button></div>
+    <div class="cf-history" id="cf-history"></div><div class="casino-foot">Balance: <b id="cf-bal"></b></div></div>`, (w) => {
+    let side = 'heads', busy = false, lastWin = 0, rot = 0;
+    const hist = [];
+    const W2 = prefs.wallet;
+    const refresh = () => {
+      w.querySelector('#cf-bal').textContent = '🪙 ' + fmtPts(myPoints());
+      const st = W2.cfStreak || 0;
+      w.querySelector('#cf-streak').innerHTML = `🔥 Streak <b>${st}</b> · Best <b>${W2.cfBest || 0}</b>${st >= 1 ? ` · next win bonus <b>+${Math.min(50, st * 10)}%</b>` : ''}`;
+      w.querySelector('#cf-history').innerHTML = hist.map(h => `<span class="cf-dot ${h.win ? 'win' : 'lose'}" title="${h.side}">${h.side[0].toUpperCase()}</span>`).join('');
+      w.querySelector('#cf-ride').classList.toggle('hidden', !lastWin || busy);
+      w.querySelector('#cf-share').classList.toggle('hidden', (W2.cfStreak || 0) < 2 || busy);
+    };
+    w.querySelector('#cf-bet-wrap').innerHTML = betPicker('cf-bet', myPoints());
+    wireBetPicker(w, 'cf-bet');
+    w.querySelectorAll('.cf-side').forEach(b => b.onclick = () => { side = b.dataset.side; w.querySelectorAll('.cf-side').forEach(x => x.classList.toggle('sel', x === b)); });
+    const flip = bet => {
+      if (busy) return;
+      bet = Math.floor(bet);
+      if (bet < 1) { toast('Bet at least 1 point.', 'error'); return; }
+      if (!spendPoints(bet)) return;
+      busy = true; lastWin = 0; refresh();
+      const outcome = randInt(2) ? 'heads' : 'tails';
+      const res = w.querySelector('#cf-result'); res.textContent = 'Flipping…'; res.className = 'cf-result';
+      rot += 1800 + (outcome === 'tails' ? 180 : 0) - (rot % 360);
+      const coin = w.querySelector('#cf-coin'); coin.style.transform = `rotateY(${rot}deg)`;
+      setTimeout(() => {
+        if (!w.isConnected) { if (outcome === side) settle(true, bet); else settle(false, bet); return; }
+        const won = outcome === side;
+        const payout = settle(won, bet);
+        res.textContent = won ? `${outcome.toUpperCase()}! You won 🪙 ${fmtPts(payout - bet)}${payout - bet > bet ? ' (streak bonus!)' : ''}` : `${outcome.toUpperCase()}. You lost 🪙 ${fmtPts(bet)}.`;
+        res.className = 'cf-result ' + (won ? 'win' : 'lose');
+        hist.unshift({ side: outcome, win: won }); hist.length = Math.min(hist.length, 12);
+        lastWin = won ? payout : 0; busy = false; refresh();
+      }, 1300);
+    };
+    const settle = (won, bet) => {
+      if (!won) { W2.cfStreak = 0; walletChanged(); return 0; }
+      const streakBefore = W2.cfStreak || 0;
+      const bonus = Math.floor(bet * Math.min(0.5, streakBefore * 0.1));
+      const payout = bet * 2 + bonus;
+      W2.cfStreak = streakBefore + 1; W2.cfBest = Math.max(W2.cfBest || 0, W2.cfStreak);
+      addPoints(payout);
+      if (W2.cfStreak >= 3) toast(`🔥 ${W2.cfStreak} wins in a row!`);
+      return payout;
+    };
+    w.querySelector('#cf-flip').onclick = () => flip(+w.querySelector('#cf-bet').value || 0);
+    w.querySelector('#cf-ride').onclick = () => { w.querySelector('#cf-bet').value = lastWin; flip(lastWin); };
+    w.querySelector('#cf-share').onclick = () => shareToChat(`🪙 I'm on a ${W2.cfStreak}-win coinflip streak! Type /coinflip to try to beat it.`);
+    refresh();
+  });
+}
+
 /* ---- @mention autocomplete */
 let mentionState = null; // {start, items, sel}
 function mentionCandidates() {
@@ -1934,7 +2245,7 @@ $('#composer').addEventListener('submit', e => {
   if (command) { input.value = ''; autosize(); command.run(); return; }
   const g = sendGate();
   if (g.wait > 0) { updateGate(); return; }
-  if (view.type === 'server' && view.channelId && isJoined(view.serverId)) sendMessage(view.channelId, text, img, replyTo);
+  if (view.type === 'server' && view.channelId && isJoined(view.serverId)) { sendMessage(view.channelId, text, img, replyTo); earnFromMessage(); }
   else if (view.type === 'dm') sendDM(view.pk, text, img);
   else return;
   input.value = ''; autosize(); stickToBottom = true; pendingImage = ''; showAttach(); replyTo = null; showReplyBar();
