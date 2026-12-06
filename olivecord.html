@@ -595,8 +595,8 @@ const SHOP_DECOS = [
   { id: 'headphones', name: 'Big Headphones' }, { id: 'halowings', name: 'Halo & Wings' },
 ];
 const decoById = id => DECORATIONS.find(d => d.id === id) || SHOP_DECOS.find(d => d.id === id);
-// Points: earn 5 points for every 10 messages you send in servers.
-const EARN_EVERY = 10, EARN_AMOUNT = 5;
+// Points: earn EARN_AMOUNT points for every EARN_EVERY messages you send in servers, plus a one-time welcome bonus.
+const EARN_EVERY = 1, EARN_AMOUNT = 5, SIGNUP_BONUS = 250;
 const fmtPts = n => Math.floor(n).toLocaleString();
 // The single-file version embeds decoration images; the hosted site loads them from decorations/.
 const decoSrc = id => (window.OLIVECORD_DECOS && window.OLIVECORD_DECOS[id]) || `decorations/${id}.png`;
@@ -891,7 +891,7 @@ function ingest(ev) {
       } else if (d === 'olivecord-wallet') {
         let c; try { c = JSON.parse(ev.content); } catch { break; }
         const num = v => Math.max(0, Math.min(1e12, Math.floor(+v) || 0));
-        const w = { bal: num(c.bal), msgs: num(c.msgs), ts: ev.created_at, cfBest: num(c.cfBest), cfStreak: num(c.cfStreak), bjWins: num(c.bjWins), bjHands: num(c.bjHands) };
+        const w = { bal: num(c.bal), msgs: num(c.msgs), bonus: num(c.bonus), ts: ev.created_at, cfBest: num(c.cfBest), cfStreak: num(c.cfStreak), bjWins: num(c.bjWins), bjHands: num(c.bjHands) };
         const cur = S.wallets.get(ev.pubkey);
         if (!cur || cur.ts <= ev.created_at) S.wallets.set(ev.pubkey, w);
         if (ev.pubkey === pk && ev.created_at > prefs.wallet.ts) { prefs.wallet = w; savePrefs(); }
@@ -1174,7 +1174,7 @@ async function publishWallet() {
   const t = now(); prefs.wallet.ts = t; savePrefs();
   const w = prefs.wallet;
   await publish({ kind: APP_KIND, created_at: t, tags: [['d', 'olivecord-wallet'], ['k', 'olivecord-wallet'], ['t', TAG]],
-    content: JSON.stringify({ bal: w.bal, msgs: w.msgs, cfBest: w.cfBest, cfStreak: w.cfStreak, bjWins: w.bjWins, bjHands: w.bjHands }) }, { quiet: true });
+    content: JSON.stringify({ bal: w.bal, msgs: w.msgs, bonus: w.bonus || 0, cfBest: w.cfBest, cfStreak: w.cfStreak, bjWins: w.bjWins, bjHands: w.bjHands }) }, { quiet: true });
 }
 function applyAdminReset() {
   const reset = latestBy(S.ptsResets.get(pk), a => isAdmin(a));
@@ -1185,7 +1185,7 @@ function applyAdminReset() {
 function earnFromMessage() {
   const w = prefs.wallet;
   w.msgs++;
-  if (w.msgs % EARN_EVERY === 0) { w.bal += EARN_AMOUNT; toast(`🪙 +${EARN_AMOUNT} points! You have ${fmtPts(w.bal)}.`); }
+  if (w.msgs % EARN_EVERY === 0) { w.bal = myPoints() + EARN_AMOUNT; if (w.msgs % 20 === 0) toast(`🪙 You have ${fmtPts(w.bal)} points!`); }
   walletChanged();
 }
 const myPoints = () => pointsOf(pk);
@@ -1497,7 +1497,12 @@ async function logIn(username, pass) {
   return 'Wrong password. Try again.';
 }
 function afterMyData() {
-  applyAdminReset(); refreshPoints(pk);
+  applyAdminReset();
+  if (!prefs.wallet.bonus) {
+    prefs.wallet.bonus = 1; prefs.wallet.bal = myPoints() + SIGNUP_BONUS; walletChanged();
+    toast(`🎁 Welcome bonus: +${SIGNUP_BONUS} points!`);
+  }
+  refreshPoints(pk);
   if (prefs.joined.length && !prefs.joinedAt) syncJoined();
   if (!S.usernames.has(pk)) saveAccountModal();
 }
@@ -1864,7 +1869,7 @@ function renderPlayers() {
 function renderShop() {
   const bal = myPoints(), mine = profile(pk);
   setHead(`${menuBtn}<span class="hash">🛒</span><h2>Shop</h2><span class="topic">🪙 ${fmtPts(bal)} points</span>`);
-  setContent(`<div class="page"><div class="hero shop-hero"><h1>Avatar Decoration Shop</h1><p>Every decoration costs ${fmtPts(SHOP_PRICE)} points. Earn ${EARN_AMOUNT} points for every ${EARN_EVERY} messages you send in servers, or try your luck with <b>/blackjack</b> and <b>/coinflip</b>.</p>
+  setContent(`<div class="page"><div class="hero shop-hero"><h1>Avatar Decoration Shop</h1><p>Every decoration costs ${fmtPts(SHOP_PRICE)} points. Earn ${EARN_AMOUNT} points for every message you send in servers, or try your luck with <b>/blackjack</b> and <b>/coinflip</b>.</p>
     <div class="shop-balance">${pointsMeter(pk)}</div></div>
     <div class="grid shop-grid">${SHOP_DECOS.map(d => {
       const owned = prefs.decos.includes(d.id), wearing = mine.deco === d.id;
