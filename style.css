@@ -456,3 +456,6 @@ select { appearance: auto; }
 
 .casino .sub { margin: -4px 0 0; }
 .card-face { width: 44px; height: 62px; }
+.pill.anim { background: linear-gradient(90deg, #a855f7, #f472b6); color: #fff; }
+.shop-section { margin: 28px 0 12px; font-size: 20px; }
+.shop-card.exclusive { border-color: #fbbf24; box-shadow: 0 0 0 1px rgba(251,191,36,.35), 0 10px 30px rgba(168,85,247,.25); }

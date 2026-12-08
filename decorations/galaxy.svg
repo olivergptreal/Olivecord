@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+  <defs>
+    <radialGradient id="neb" cx="50%" cy="50%" r="50%"><stop offset="62%" stop-color="#6d3fe0" stop-opacity="0"/><stop offset="72%" stop-color="#8b5cf6" stop-opacity=".55"/><stop offset="82%" stop-color="#22d3ee" stop-opacity=".35"/><stop offset="100%" stop-color="#0b0620" stop-opacity="0"/></radialGradient>
+    <filter id="gl" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="2.2" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+  </defs>
+  <circle cx="128" cy="128" r="124" fill="url(#neb)"/>
+  <circle cx="128" cy="128" r="91" fill="none" stroke="#c4b5fd" stroke-width="3" stroke-dasharray="2 7" opacity=".9">
+    <animateTransform attributeName="transform" type="rotate" from="0 128 128" to="360 128 128" dur="30s" repeatCount="indefinite"/></circle>
+  <g filter="url(#gl)">
+    <g><animateTransform attributeName="transform" type="rotate" from="0 128 128" to="360 128 128" dur="9s" repeatCount="indefinite"/>
+      <circle cx="128" cy="20" r="9" fill="#fde68a"/><circle cx="128" cy="236" r="6" fill="#67e8f9"/></g>
+    <g><animateTransform attributeName="transform" type="rotate" from="360 128 128" to="0 128 128" dur="14s" repeatCount="indefinite"/>
+      <circle cx="22" cy="128" r="7" fill="#f0abfc"/><circle cx="234" cy="128" r="5" fill="#a5f3fc"/>
+      <circle cx="53" cy="53" r="3" fill="#fff"/><circle cx="203" cy="203" r="3" fill="#fff"/></g>
+    <g fill="#fff"><animateTransform attributeName="transform" type="rotate" from="0 128 128" to="360 128 128" dur="22s" repeatCount="indefinite"/>
+      <circle cx="40" cy="80" r="1.8"><animate attributeName="opacity" values="1;.2;1" dur="2s" repeatCount="indefinite"/></circle>
+      <circle cx="215" cy="70" r="2"><animate attributeName="opacity" values=".3;1;.3" dur="2.6s" repeatCount="indefinite"/></circle>
+      <circle cx="200" cy="215" r="1.6"><animate attributeName="opacity" values="1;.3;1" dur="1.8s" repeatCount="indefinite"/></circle>
+      <circle cx="60" cy="210" r="2.2"><animate attributeName="opacity" values=".2;1;.2" dur="3s" repeatCount="indefinite"/></circle>
+      <circle cx="128" cy="8" r="1.5"/><circle cx="248" cy="150" r="1.5"/></g>
+  </g>
+</svg>

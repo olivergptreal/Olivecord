@@ -42,14 +42,19 @@ const SHOP_DECOS = [
   { id: 'catears', name: 'Kitty Ears' }, { id: 'skullring', name: 'Skull Ring' }, { id: 'spacehelmet', name: 'Space Helmet' },
   { id: 'flamering', name: 'Ring of Fire' }, { id: 'crown', name: 'Royal Crown' }, { id: 'hearts', name: 'Neon Hearts' },
   { id: 'headphones', name: 'Big Headphones' }, { id: 'halowings', name: 'Halo & Wings' },
+  { id: 'galaxy', name: 'Galaxy Orbit', file: 'galaxy.svg', animated: true }, { id: 'snowflakes', name: 'Snowflakes' },
+  { id: 'lightning', name: 'Lightning Storm' }, { id: 'sakura', name: 'Cherry Blossoms' },
+  { id: 'devilhorns', name: 'Devil Horns' }, { id: 'partyhat', name: 'Party Hat' },
 ];
-const ownsDeco = id => isAdmin(pk) || prefs.decos.includes(id);
-const decoById = id => DECORATIONS.find(d => d.id === id) || SHOP_DECOS.find(d => d.id === id);
+// Only @olivergptmain can wear this one.
+const EXCLUSIVE_DECOS = [{ id: 'olivergpt', name: 'OliverGPT', file: 'olivergpt.svg', animated: true, adminOnly: true }];
+const ownsDeco = id => isAdmin(pk) || (!EXCLUSIVE_DECOS.some(d => d.id === id) && prefs.decos.includes(id));
+const decoById = id => DECORATIONS.find(d => d.id === id) || SHOP_DECOS.find(d => d.id === id) || EXCLUSIVE_DECOS.find(d => d.id === id);
 // Points: earn EARN_AMOUNT points for every EARN_EVERY messages you send in servers, plus a one-time welcome bonus.
 const EARN_EVERY = 1, EARN_AMOUNT = 5, SIGNUP_BONUS = 250;
 const fmtPts = n => isFinite(n) ? Math.floor(n).toLocaleString() : '∞';
 // The single-file version embeds decoration images; the hosted site loads them from decorations/.
-const decoSrc = id => (window.OLIVECORD_DECOS && window.OLIVECORD_DECOS[id]) || `decorations/${id}.png`;
+const decoSrc = id => (window.OLIVECORD_DECOS && window.OLIVECORD_DECOS[id]) || `decorations/${decoById(id)?.file || id + '.png'}`;
 // Invite links always point at the hosted site, so links made from a downloaded copy still work for anyone.
 const SITE_URL = 'https://olivergptreal.github.io/Olivecord/';
 const siteBase = () => location.protocol === 'file:' ? SITE_URL : location.origin + location.pathname;
@@ -258,7 +263,7 @@ function ingest(ev) {
       let c; try { c = JSON.parse(ev.content); } catch { break; }
       const color = /^#[0-9a-f]{6}$/i.test(c.olivecord_color || '') ? c.olivecord_color : null;
       const pfp = typeof c.olivecord_pfp === 'string' && c.olivecord_pfp.length < 80000 && PFP_RE.test(c.olivecord_pfp) ? c.olivecord_pfp : '';
-      const deco = decoById(c.olivecord_deco) ? c.olivecord_deco : '';
+      const dd = decoById(c.olivecord_deco), deco = dd && (!dd.adminOnly || isAdmin(ev.pubkey)) ? dd.id : '';
       S.profiles.set(ev.pubkey, { name: clip(c.display_name || c.name, 32), about: clip(c.about, 190), color, pfp, deco, ts: ev.created_at });
       break;
     }
@@ -1328,8 +1333,14 @@ function renderShop() {
     <div class="shop-balance">${pointsMeter(pk)}</div></div>
     <div class="grid shop-grid">${SHOP_DECOS.map(d => {
       const owned = ownsDeco(d.id), wearing = mine.deco === d.id;
-      return `<div class="card shop-card"><div class="shop-preview">${avatarHTML({ ...mine, deco: d.id }, 'lg')}</div></div><h3>${esc(d.name)}</h3>
+      return `<div class="card shop-card"><div class="shop-preview">${avatarHTML({ ...mine, deco: d.id }, 'lg')}</div></div><h3>${esc(d.name)}${d.animated ? ' <span class="pill anim">Animated</span>' : ''}</h3>
         ${wearing ? '<button class="btn" data-act="equip" data-id="">Wearing (take off)</button>' : owned ? `<button class="btn primary" data-act="equip" data-id="${d.id}">Equip</button>` : `<button class="btn ${bal >= SHOP_PRICE ? 'primary' : ''}" data-act="buy" data-id="${d.id}" ${bal >= SHOP_PRICE ? '' : 'disabled'}>🪙 ${fmtPts(SHOP_PRICE)}</button>`}</div>`;
+    }).join('')}</div>
+    <h2 class="shop-section">👑 Exclusive</h2>
+    <div class="grid shop-grid">${EXCLUSIVE_DECOS.map(d => {
+      const wearing = mine.deco === d.id;
+      return `<div class="card shop-card exclusive"><div class="shop-preview">${avatarHTML({ ...mine, deco: d.id }, 'lg')}</div></div><h3>${esc(d.name)} <span class="pill anim">Animated</span></h3>
+        ${isAdmin(pk) ? (wearing ? '<button class="btn" data-act="equip" data-id="">Wearing (take off)</button>' : `<button class="btn primary" data-act="equip" data-id="${d.id}">Equip</button>`) : '<button class="btn" disabled>Only @olivergptmain</button>'}</div>`;
     }).join('')}</div>
     <p class="muted" style="text-align:center;margin-top:18px">The older pixel decorations can still only be unlocked with codes.</p></div>`);
 }
@@ -1579,7 +1590,7 @@ function settingsModal() {
   const pr = profile(pk);
   let color = pr.color, pfp = pr.pfp, deco = pr.deco;
   const decoGrid = () => `<button type="button" class="deco-opt ${!deco ? 'sel' : ''}" data-deco=""><span class="none">None</span></button>` +
-    [...DECORATIONS, ...SHOP_DECOS].map(d => { const own = ownsDeco(d.id); return `<button type="button" class="deco-opt ${deco === d.id ? 'sel' : ''} ${own ? '' : 'locked'}" data-deco="${d.id}" title="${esc(d.name)}${own ? '' : ' (locked)'}" ${own ? '' : 'disabled'}><img src="${decoSrc(d.id)}" alt="${esc(d.name)}">${own ? '' : '<span class="lock">🔒</span>'}</button>`; }).join('');
+    [...EXCLUSIVE_DECOS, ...DECORATIONS, ...SHOP_DECOS].map(d => { const own = ownsDeco(d.id); return `<button type="button" class="deco-opt ${deco === d.id ? 'sel' : ''} ${own ? '' : 'locked'}" data-deco="${d.id}" title="${esc(d.name)}${own ? '' : ' (locked)'}" ${own ? '' : 'disabled'}><img src="${decoSrc(d.id)}" alt="${esc(d.name)}">${own ? '' : '<span class="lock">🔒</span>'}</button>`; }).join('');
   modal(`<form><div class="modal-body"><h2>My Account</h2>
     <div style="display:flex;justify-content:center;padding:14px 0 6px" id="prev"></div>
     <div style="display:flex;gap:8px;justify-content:center"><button type="button" class="btn small primary" id="up-pfp">Upload Picture</button><button type="button" class="btn small" id="rm-pfp">Remove Picture</button><input type="file" id="pfp-file" accept="image/*" hidden></div>

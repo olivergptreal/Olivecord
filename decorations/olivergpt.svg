@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+  <defs>
+    <linearGradient id="rb" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#a78bfa"/><stop offset=".25" stop-color="#f472b6"/><stop offset=".5" stop-color="#fbbf24"/><stop offset=".75" stop-color="#34d399"/><stop offset="1" stop-color="#60a5fa"/>
+    </linearGradient>
+    <linearGradient id="gold" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff3b0"/><stop offset=".5" stop-color="#fbbf24"/><stop offset="1" stop-color="#b7791f"/></linearGradient>
+    <linearGradient id="ban" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#6d28d9"/><stop offset=".5" stop-color="#a855f7"/><stop offset="1" stop-color="#6d28d9"/></linearGradient>
+    <radialGradient id="aura" cx="50%" cy="50%" r="50%"><stop offset="60%" stop-color="#a855f7" stop-opacity="0"/><stop offset="74%" stop-color="#c084fc" stop-opacity=".55"/><stop offset="100%" stop-color="#f472b6" stop-opacity="0"/></radialGradient>
+    <filter id="gl" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="3" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+    <path id="spark" d="M0 -10 L2.5 -2.5 L10 0 L2.5 2.5 L0 10 L-2.5 2.5 L-10 0 L-2.5 -2.5 Z"/>
+  </defs>
+  <!-- pulsing aura -->
+  <circle cx="128" cy="128" r="122" fill="url(#aura)"><animate attributeName="opacity" values=".55;1;.55" dur="2.4s" repeatCount="indefinite"/></circle>
+  <!-- spinning rainbow ring -->
+  <g filter="url(#gl)">
+    <circle cx="128" cy="128" r="91" fill="none" stroke="url(#rb)" stroke-width="9">
+      <animateTransform attributeName="transform" type="rotate" from="0 128 128" to="360 128 128" dur="4s" repeatCount="indefinite"/></circle>
+    <circle cx="128" cy="128" r="102" fill="none" stroke="#fbbf24" stroke-width="3" stroke-dasharray="10 9" stroke-linecap="round">
+      <animateTransform attributeName="transform" type="rotate" from="360 128 128" to="0 128 128" dur="12s" repeatCount="indefinite"/></circle>
+  </g>
+  <!-- orbiting sparkles -->
+  <g filter="url(#gl)" fill="#fff">
+    <animateTransform attributeName="transform" type="rotate" from="0 128 128" to="360 128 128" dur="7s" repeatCount="indefinite"/>
+    <use href="#spark" transform="translate(128 14) scale(1.1)"/><use href="#spark" transform="translate(229 170) scale(.8)" fill="#fde68a"/><use href="#spark" transform="translate(27 170) scale(.9)" fill="#f9a8d4"/>
+  </g>
+  <!-- crown -->
+  <g transform="translate(128 26)" filter="url(#gl)">
+    <animateTransform attributeName="transform" type="translate" values="128 26;128 21;128 26" dur="2.4s" repeatCount="indefinite"/>
+    <path d="M-34 14 L-40 -14 L-20 0 L0 -22 L20 0 L40 -14 L34 14 Z" fill="url(#gold)" stroke="#7c4a03" stroke-width="2.5" stroke-linejoin="round"/>
+    <rect x="-34" y="10" width="68" height="9" rx="2" fill="url(#gold)" stroke="#7c4a03" stroke-width="2.5"/>
+    <circle cx="0" cy="-22" r="4.5" fill="#f472b6" stroke="#7c4a03" stroke-width="1.5"/><circle cx="-40" cy="-14" r="3.5" fill="#60a5fa" stroke="#7c4a03" stroke-width="1.5"/><circle cx="40" cy="-14" r="3.5" fill="#34d399" stroke="#7c4a03" stroke-width="1.5"/>
+    <circle cx="0" cy="4" r="4" fill="#a855f7"><animate attributeName="fill" values="#a855f7;#f472b6;#fbbf24;#a855f7" dur="3s" repeatCount="indefinite"/></circle>
+  </g>
+  <!-- name banner -->
+  <g transform="translate(128 226)">
+    <path d="M-80 -9 L-92 -16 L-86 0 L-92 16 L-80 9 Z" fill="#4c1d95"/><path d="M80 -9 L92 -16 L86 0 L92 16 L80 9 Z" fill="#4c1d95"/>
+    <rect x="-80" y="-13" width="160" height="26" rx="6" fill="url(#ban)" stroke="#fbbf24" stroke-width="2.5"/>
+    <text x="0" y="5.5" text-anchor="middle" font-family="Arial Black, Arial, Helvetica, sans-serif" font-weight="900" font-size="15" letter-spacing="1.5" fill="#fff">OLIVERGPT</text>
+    <rect x="-78" y="-11" width="18" height="22" fill="#fff" opacity=".35" transform="skewX(-20)">
+      <animate attributeName="x" values="-120;110;110" keyTimes="0;.5;1" dur="3s" repeatCount="indefinite"/></rect>
+  </g>
+</svg>
